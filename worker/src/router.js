@@ -2,13 +2,13 @@
 import { jsonResponse } from "./response.js";
 import { handleHealth } from "./routes/health.js";
 import { handleCards } from "./routes/cards.js";
+import { handleCardDetail } from "./routes/card-detail.js";
 
 export async function handleRequest(request, env, ctx) {
   const url = new URL(request.url);
   const method = request.method.toUpperCase();
   const path = url.pathname.replace(/\/+$/, "") || "/";
 
-  // Health Check
   if (path === "/health") {
     if (method !== "GET") {
       return jsonResponse({
@@ -17,15 +17,12 @@ export async function handleRequest(request, env, ctx) {
           code: "METHOD_NOT_ALLOWED",
           message: "Only GET is allowed."
         }
-      }, 405, {
-        "Allow": "GET"
-      });
+      }, 405, { Allow: "GET" });
     }
 
     return handleHealth(request, env);
   }
 
-  // Public Card Search
   if (path === "/api/cards") {
     if (method !== "GET") {
       return jsonResponse({
@@ -34,15 +31,34 @@ export async function handleRequest(request, env, ctx) {
           code: "METHOD_NOT_ALLOWED",
           message: "Only GET is allowed."
         }
-      }, 405, {
-        "Allow": "GET"
-      });
+      }, 405, { Allow: "GET" });
     }
 
     return handleCards(request, env);
   }
 
-  // API routes not implemented yet
+  const cardMatch = path.match(
+    /^\/api\/cards\/([^/]+)$/
+  );
+
+  if (cardMatch) {
+    if (method !== "GET") {
+      return jsonResponse({
+        success: false,
+        error: {
+          code: "METHOD_NOT_ALLOWED",
+          message: "Only GET is allowed."
+        }
+      }, 405, { Allow: "GET" });
+    }
+
+    return handleCardDetail(
+      request,
+      env,
+      cardMatch[1]
+    );
+  }
+
   if (path.startsWith("/api/")) {
     return jsonResponse({
       success: false,
@@ -53,7 +69,6 @@ export async function handleRequest(request, env, ctx) {
     }, 501);
   }
 
-  // Unknown route
   return jsonResponse({
     success: false,
     error: {
