@@ -1,0 +1,6 @@
+name = "mtgmox888"
+main = "src/index.js"
+compatibility_date = "2027-01-01"
+
+[observability]
+enabled = true
