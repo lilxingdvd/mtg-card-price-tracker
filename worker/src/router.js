@@ -4,6 +4,19 @@ import { handleHealth } from "./routes/health.js";
 import { handleCards } from "./routes/cards.js";
 import { handleCardDetail } from "./routes/card-detail.js";
 import { handlePrintingDetail } from "./routes/printings.js";
+import { handlePrices } from "./routes/prices.js";
+
+function methodNotAllowed(allowed) {
+  return jsonResponse({
+    success: false,
+    error: {
+      code: "METHOD_NOT_ALLOWED",
+      message: "The requested HTTP method is not allowed."
+    }
+  }, 405, {
+    Allow: allowed
+  });
+}
 
 export async function handleRequest(request, env, ctx) {
   const url = new URL(request.url);
@@ -12,13 +25,7 @@ export async function handleRequest(request, env, ctx) {
 
   if (path === "/health") {
     if (method !== "GET") {
-      return jsonResponse({
-        success: false,
-        error: {
-          code: "METHOD_NOT_ALLOWED",
-          message: "Only GET is allowed."
-        }
-      }, 405, { Allow: "GET" });
+      return methodNotAllowed("GET");
     }
 
     return handleHealth(request, env);
@@ -26,13 +33,7 @@ export async function handleRequest(request, env, ctx) {
 
   if (path === "/api/cards") {
     if (method !== "GET") {
-      return jsonResponse({
-        success: false,
-        error: {
-          code: "METHOD_NOT_ALLOWED",
-          message: "Only GET is allowed."
-        }
-      }, 405, { Allow: "GET" });
+      return methodNotAllowed("GET");
     }
 
     return handleCards(request, env);
@@ -42,13 +43,7 @@ export async function handleRequest(request, env, ctx) {
 
   if (cardMatch) {
     if (method !== "GET") {
-      return jsonResponse({
-        success: false,
-        error: {
-          code: "METHOD_NOT_ALLOWED",
-          message: "Only GET is allowed."
-        }
-      }, 405, { Allow: "GET" });
+      return methodNotAllowed("GET");
     }
 
     return handleCardDetail(request, env, cardMatch[1]);
@@ -60,19 +55,29 @@ export async function handleRequest(request, env, ctx) {
 
   if (printingMatch) {
     if (method !== "GET") {
-      return jsonResponse({
-        success: false,
-        error: {
-          code: "METHOD_NOT_ALLOWED",
-          message: "Only GET is allowed."
-        }
-      }, 405, { Allow: "GET" });
+      return methodNotAllowed("GET");
     }
 
     return handlePrintingDetail(
       request,
       env,
       printingMatch[1]
+    );
+  }
+
+  const priceMatch = path.match(
+    /^\/api\/prices\/([^/]+)$/
+  );
+
+  if (priceMatch) {
+    if (method !== "GET") {
+      return methodNotAllowed("GET");
+    }
+
+    return handlePrices(
+      request,
+      env,
+      priceMatch[1]
     );
   }
 
