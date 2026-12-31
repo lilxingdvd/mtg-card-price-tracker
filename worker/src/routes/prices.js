@@ -3,7 +3,8 @@ import { supabaseFetch } from "../supabase.js";
 import { jsonResponse, errorResponse } from "../response.js";
 import {
   requireUuid,
-  requireString
+  requireString,
+  ValidationError
 } from "../middleware/validation.js";
 
 export async function handlePrices(request, env, printingId) {
@@ -21,6 +22,7 @@ export async function handlePrices(request, env, printingId) {
     params.set("printing_id", `eq.${id}`);
     params.set("currency", "eq.USD");
     params.set("order", "source.asc");
+    params.set("limit", "50");
 
     const source = url.searchParams.get("source");
 
@@ -30,6 +32,10 @@ export async function handlePrices(request, env, printingId) {
         max: 50
       });
 
+      if (!/^[a-zA-Z0-9 _.-]+$/.test(safeSource)) {
+        throw new ValidationError("Invalid price source");
+      }
+
       params.set("source", `eq.${safeSource}`);
     }
 
@@ -38,18 +44,32 @@ export async function handlePrices(request, env, printingId) {
       `/current_prices?${params.toString()}`
     );
 
+    if (!Array.isArray(result.data)) {
+      throw new Error("Unexpected price response");
+    }
+
+    for (const item of result.data) {
+      if (
+        item.printing_id !== id ||
+        item.currency !== "USD" ||
+        !Number.isFinite(Number(item.price)) ||
+        Number(item.price) < 0 ||
+        !item.source
+      ) {
+        throw new Error("Invalid price record");
+      }
+    }
+
     return jsonResponse({
       success: true,
       printing_id: id,
       currency: "USD",
       data: result.data,
-      count: Array.isArray(result.data)
-        ? result.data.length
-        : 0
+      count: result.data.length
     });
 
   } catch (error) {
-    if (error.name === "ValidationError") {
+    if (error instanceof ValidationError) {
       return errorResponse(
         "VALIDATION_ERROR",
         error.message,
@@ -57,12 +77,15 @@ export async function handlePrices(request, env, printingId) {
       );
     }
 
-    console.error("Price lookup failed:", error);
+    console.error("Price lookup failed:", {
+      code: error?.code || "UNKNOWN",
+      status: error?.status || 500
+    });
 
     return errorResponse(
       "PRICE_LOOKUP_FAILED",
       "Could not retrieve current prices.",
-      503
+      error?.status === 503 ? 503 : 502
     );
   }
 }
