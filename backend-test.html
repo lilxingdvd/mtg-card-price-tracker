@@ -1,0 +1,347 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MTG Backend Test Tool</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #101116;
+      --panel: #1a1c24;
+      --gold: #d6b46a;
+      --text: #eee9df;
+      --muted: #999baa;
+      --border: #343643;
+      --green: #66d49a;
+      --red: #ff7777;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 24px 16px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, sans-serif;
+    }
+
+    main {
+      max-width: 650px;
+      margin: 0 auto;
+    }
+
+    h1 { color: var(--gold); font-size: 25px; }
+    h2 { font-size: 17px; margin-top: 0; }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+
+    input {
+      width: 100%;
+      padding: 13px;
+      margin: 8px 0 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #11131a;
+      color: var(--text);
+      font-size: 15px;
+    }
+
+    button {
+      width: 100%;
+      padding: 13px;
+      border: 0;
+      border-radius: 8px;
+      background: var(--gold);
+      color: #17130b;
+      font-weight: 700;
+      font-size: 15px;
+      cursor: pointer;
+      margin-top: 8px;
+    }
+
+    button:disabled {
+      opacity: .5;
+      cursor: not-allowed;
+    }
+
+    button.secondary {
+      background: #343643;
+      color: var(--text);
+    }
+
+    .muted { color: var(--muted); font-size: 13px; }
+    .status { margin-top: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .success { color: var(--green); }
+    .error { color: var(--red); }
+
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      background: #101116;
+      padding: 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      overflow-x: auto;
+    }
+
+    .hidden { display: none; }
+  </style>
+</head>
+
+<body>
+<main>
+  <h1>MTG Backend Test Tool</h1>
+  <p class="muted">Temporary testing interface — Supabase Auth + Cloudflare Worker</p>
+
+  <section class="panel">
+    <h2>1. Supabase Login</h2>
+
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="username"
+      placeholder="Test account email">
+
+    <label for="password">Password</label>
+    <input id="password" type="password"
+      autocomplete="current-password" placeholder="Password">
+
+    <button id="loginButton">Login</button>
+    <button id="logoutButton" class="secondary" disabled>Logout</button>
+
+    <div id="authStatus" class="status muted">Not logged in</div>
+  </section>
+
+  <section class="panel">
+    <h2>2. Import Test Card</h2>
+
+    <p><strong>Black Lotus — Limited Edition Alpha</strong></p>
+    <p class="muted">Printing ID:</p>
+    <pre>b0faa7f2-b547-42c4-a810-839da50dadfe</pre>
+
+    <button id="importButton" disabled>
+      Import Black Lotus
+    </button>
+
+    <div id="importStatus" class="status muted">
+      Login required before import.
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>3. API Response</h2>
+    <pre id="apiResponse">No request yet.</pre>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<script>
+"use strict";
+
+// Public configuration. Publishable Key is designed for browser use.
+const SUPABASE_URL =
+  "https://gwwgjffpocizcstjlbfq.supabase.co";
+
+const SUPABASE_PUBLISHABLE_KEY =
+  "sb_publishable_Th33rRzwG2xrjTwfJ-iY-g_fQRtFApD";
+
+const WORKER_URL =
+  "https://mtgmox888.dukeoflie.workers.dev";
+
+const PRINTING_ID =
+  "b0faa7f2-b547-42c4-a810-839da50dadfe";
+
+const loginButton = document.getElementById("loginButton");
+const logoutButton = document.getElementById("logoutButton");
+const importButton = document.getElementById("importButton");
+const authStatus = document.getElementById("authStatus");
+const importStatus = document.getElementById("importStatus");
+const apiResponse = document.getElementById("apiResponse");
+
+let supabaseClient = null;
+let currentSession = null;
+
+function showStatus(element, message, type = "muted") {
+  element.textContent = message;
+  element.className = "status " + type;
+}
+
+function setLoggedIn(session) {
+  currentSession = session;
+
+  const loggedIn = Boolean(session?.access_token);
+
+  loginButton.disabled = loggedIn;
+  logoutButton.disabled = !loggedIn;
+  importButton.disabled = !loggedIn;
+
+  if (loggedIn) {
+    showStatus(
+      authStatus,
+      "Logged in successfully.\nUser ID: " + session.user.id,
+      "success"
+    );
+  } else {
+    showStatus(authStatus, "Not logged in.", "muted");
+  }
+}
+
+async function initialize() {
+  if (
+    !window.supabase ||
+    SUPABASE_PUBLISHABLE_KEY ===
+      "PASTE_YOUR_SUPABASE_PUBLISHABLE_KEY_HERE"
+  ) {
+    showStatus(
+      authStatus,
+      "Configuration incomplete. Check Supabase JS and Publishable Key.",
+      "error"
+    );
+    loginButton.disabled = true;
+    return;
+  }
+
+  supabaseClient = window.supabase.createClient(
+    SUPABASE_URL,
+    SUPABASE_PUBLISHABLE_KEY,
+    {
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false
+      }
+    }
+  );
+
+  setLoggedIn(null);
+}
+
+loginButton.addEventListener("click", async () => {
+  const email = document.getElementById("email").value.trim();
+  const password = document.getElementById("password").value;
+
+  if (!email || !password) {
+    showStatus(authStatus, "Enter email and password.", "error");
+    return;
+  }
+
+  loginButton.disabled = true;
+  showStatus(authStatus, "Signing in...", "muted");
+
+  try {
+    const { data, error } =
+      await supabaseClient.auth.signInWithPassword({
+        email,
+        password
+      });
+
+    if (error) throw error;
+
+    setLoggedIn(data.session);
+
+    // Clear password from the input after login.
+    document.getElementById("password").value = "";
+
+  } catch (error) {
+    setLoggedIn(null);
+    showStatus(
+      authStatus,
+      "Login failed: " + (error.message || "Unknown error"),
+      "error"
+    );
+  } finally {
+    loginButton.disabled = Boolean(currentSession);
+  }
+});
+
+logoutButton.addEventListener("click", async () => {
+  logoutButton.disabled = true;
+
+  try {
+    await supabaseClient.auth.signOut();
+  } finally {
+    setLoggedIn(null);
+    showStatus(importStatus, "Logged out.", "muted");
+  }
+});
+
+importButton.addEventListener("click", async () => {
+  if (!currentSession?.access_token) {
+    showStatus(importStatus, "Please login first.", "error");
+    return;
+  }
+
+  importButton.disabled = true;
+  showStatus(importStatus, "Importing from Scryfall...", "muted");
+  apiResponse.textContent = "Waiting for Worker response...";
+
+  try {
+    const response = await fetch(
+      WORKER_URL + "/api/catalog/import",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer " + currentSession.access_token
+        },
+        body: JSON.stringify({
+          printing_id: PRINTING_ID
+        })
+      }
+    );
+
+    const text = await response.text();
+
+    let result;
+
+    try {
+      result = JSON.parse(text);
+    } catch {
+      throw new Error(
+        "Worker returned an invalid JSON response. HTTP " +
+        response.status
+      );
+    }
+
+    apiResponse.textContent = JSON.stringify(
+      result,
+      null,
+      2
+    );
+
+    if (!response.ok || result.success !== true) {
+      throw new Error(
+        result?.error?.message ||
+        "Import failed. HTTP " + response.status
+      );
+    }
+
+    showStatus(
+      importStatus,
+      "Import request completed successfully.",
+      "success"
+    );
+
+  } catch (error) {
+    showStatus(
+      importStatus,
+      error.message || "Import request failed.",
+      "error"
+    );
+  } finally {
+    importButton.disabled = !currentSession;
+  }
+});
+
+initialize();
+</script>
+</body>
+</html>
