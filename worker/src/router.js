@@ -3,6 +3,7 @@ import { jsonResponse } from "./response.js";
 import { handleHealth } from "./routes/health.js";
 import { handleCards } from "./routes/cards.js";
 import { handleCardDetail } from "./routes/card-detail.js";
+import { handlePrintingDetail } from "./routes/printings.js";
 
 export async function handleRequest(request, env, ctx) {
   const url = new URL(request.url);
@@ -37,9 +38,7 @@ export async function handleRequest(request, env, ctx) {
     return handleCards(request, env);
   }
 
-  const cardMatch = path.match(
-    /^\/api\/cards\/([^/]+)$/
-  );
+  const cardMatch = path.match(/^\/api\/cards\/([^/]+)$/);
 
   if (cardMatch) {
     if (method !== "GET") {
@@ -52,10 +51,28 @@ export async function handleRequest(request, env, ctx) {
       }, 405, { Allow: "GET" });
     }
 
-    return handleCardDetail(
+    return handleCardDetail(request, env, cardMatch[1]);
+  }
+
+  const printingMatch = path.match(
+    /^\/api\/printings\/([^/]+)$/
+  );
+
+  if (printingMatch) {
+    if (method !== "GET") {
+      return jsonResponse({
+        success: false,
+        error: {
+          code: "METHOD_NOT_ALLOWED",
+          message: "Only GET is allowed."
+        }
+      }, 405, { Allow: "GET" });
+    }
+
+    return handlePrintingDetail(
       request,
       env,
-      cardMatch[1]
+      printingMatch[1]
     );
   }
 
