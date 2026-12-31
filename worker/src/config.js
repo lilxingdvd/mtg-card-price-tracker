@@ -1,43 +1,47 @@
 
-export function getConfig(env) {
-  const config = {
-    supabaseUrl: env.SUPABASE_URL,
-    supabasePublishableKey: env.SUPABASE_PUBLISHABLE_KEY
-  };
+const ALLOWED_ORIGINS = new Set([
+  "https://lilxingdvd.github.io"
+]);
 
-  const missing = [];
+const ALLOWED_METHODS = "GET, POST, DELETE, OPTIONS";
+const ALLOWED_HEADERS = "Authorization, Content-Type, apikey";
 
-  if (!config.supabaseUrl) {
-    missing.push("SUPABASE_URL");
+export function applyCors(request, response) {
+  const origin = request.headers.get("Origin");
+  const headers = new Headers(response.headers);
+
+  headers.set("Vary", "Origin");
+
+  // Handle browser preflight requests.
+  if (request.method.toUpperCase() === "OPTIONS") {
+    if (!origin || !ALLOWED_ORIGINS.has(origin)) {
+      return new Response(null, {
+        status: 403,
+        headers
+      });
+    }
+
+    headers.set("Access-Control-Allow-Origin", origin);
+    headers.set("Access-Control-Allow-Methods", ALLOWED_METHODS);
+    headers.set("Access-Control-Allow-Headers", ALLOWED_HEADERS);
+    headers.set("Access-Control-Max-Age", "600");
+
+    return new Response(null, {
+      status: 204,
+      headers
+    });
   }
 
-  if (!config.supabasePublishableKey) {
-    missing.push("SUPABASE_PUBLISHABLE_KEY");
+  // Add CORS headers only for the trusted website.
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    headers.set("Access-Control-Allow-Origin", origin);
+    headers.set("Access-Control-Allow-Methods", ALLOWED_METHODS);
+    headers.set("Access-Control-Allow-Headers", ALLOWED_HEADERS);
   }
 
-  if (missing.length > 0) {
-    throw new Error(
-      `Missing required environment variables: ${missing.join(", ")}`
-    );
-  }
-
-  let parsedUrl;
-
-  try {
-    parsedUrl = new URL(config.supabaseUrl);
-  } catch {
-    throw new Error("SUPABASE_URL is not a valid URL");
-  }
-
-  if (
-    parsedUrl.protocol !== "https:" ||
-    !parsedUrl.hostname.endsWith(".supabase.co")
-  ) {
-    throw new Error("SUPABASE_URL must be a valid Supabase HTTPS URL");
-  }
-
-  return {
-    supabaseUrl: parsedUrl.origin,
-    supabasePublishableKey: config.supabasePublishableKey
-  };
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
+  });
 }
