@@ -38,6 +38,9 @@ const ALLOWED_FIELDS = new Set([
 const MONEY_PATTERN =
   /^(?:0|[1-9]\d{0,11})(?:\.\d{1,8})?$/;
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 function requireMoney(value, field) {
   if (
     typeof value !== "number" &&
@@ -67,18 +70,188 @@ function requireTimestamp(value) {
   }
 
   const pattern =
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(Z|([+-])(\d{2}):(\d{2}))$/;
+
+  const match = value.match(pattern);
+
+  if (!match) {
+    throw new ValidationError(
+      "transacted_at must be an ISO 8601 timestamp with timezone."
+    );
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+
+  const timezoneHour = match[10]
+    ? Number(match[10])
+    : 0;
+
+  const timezoneMinute = match[11]
+    ? Number(match[11])
+    : 0;
 
   if (
-    !pattern.test(value) ||
-    !Number.isFinite(Date.parse(value))
+    year < 1 ||
+    year > 9999 ||
+    month < 1 ||
+    month > 12 ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59 ||
+    timezoneHour > 14 ||
+    timezoneMinute > 59 ||
+    (timezoneHour === 14 && timezoneMinute !== 0)
   ) {
     throw new ValidationError(
-      "transacted_at must be a valid ISO 8601 timestamp with timezone."
+      "transacted_at contains an invalid date or time."
+    );
+  }
+
+  const leapYear =
+    year % 4 === 0 &&
+    (year % 100 !== 0 || year % 400 === 0);
+
+  const daysInMonth = [
+    31,
+    leapYear ? 29 : 28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31
+  ];
+
+  if (
+    day < 1 ||
+    day > daysInMonth[month - 1]
+  ) {
+    throw new ValidationError(
+      "transacted_at contains an invalid calendar date."
+    );
+  }
+
+  if (!Number.isFinite(Date.parse(value))) {
+    throw new ValidationError(
+      "transacted_at is invalid."
     );
   }
 
   return value;
+}
+
+function sanitizeTransaction(transaction) {
+  if (
+    !transaction ||
+    typeof transaction !== "object" ||
+    Array.isArray(transaction)
+  ) {
+    throw new Error("Invalid transaction object.");
+  }
+
+  const requiredUuidFields = [
+    "id",
+    "portfolio_id",
+    "printing_id"
+  ];
+
+  for (const field of requiredUuidFields) {
+    if (!UUID_PATTERN.test(transaction[field] || "")) {
+      throw new Error(
+        `Invalid transaction field: ${field}`
+      );
+    }
+  }
+
+  if (
+    !["buy", "sell"].includes(
+      transaction.transaction_type
+    )
+  ) {
+    throw new Error("Invalid transaction type.");
+  }
+
+  if (
+    !Number.isSafeInteger(transaction.quantity) ||
+    transaction.quantity <= 0
+  ) {
+    throw new Error("Invalid transaction quantity.");
+  }
+
+  if (
+    transaction.currency !== "USD" ||
+    typeof transaction.unit_price !== "string" &&
+    typeof transaction.unit_price !== "number" ||
+    typeof transaction.fees !== "string" &&
+    typeof transaction.fees !== "number"
+  ) {
+    throw new Error("Invalid transaction monetary data.");
+  }
+
+  const transactedAt = requireTimestamp(
+    transaction.transacted_at
+  );
+
+  return {
+    id: transaction.id,
+    portfolio_id: transaction.portfolio_id,
+    printing_id: transaction.printing_id,
+    transaction_type: transaction.transaction_type,
+    quantity: transaction.quantity,
+    unit_price: String(transaction.unit_price),
+    fees: String(transaction.fees),
+    currency: transaction.currency,
+    transacted_at: transactedAt,
+    notes: transaction.notes ?? null,
+    cost_basis: transaction.cost_basis === null
+      ? null
+      : String(transaction.cost_basis),
+    realized_profit: transaction.realized_profit === null
+      ? null
+      : String(transaction.realized_profit),
+    created_at: transaction.created_at
+  };
+}
+
+function sanitizePosition(position, userId, portfolioId, printingId) {
+  if (
+    !position ||
+    typeof position !== "object" ||
+    Array.isArray(position) ||
+    position.user_id !== userId ||
+    position.portfolio_id !== portfolioId ||
+    position.printing_id !== printingId ||
+    !UUID_PATTERN.test(position.id || "") ||
+    !Number.isSafeInteger(position.quantity) ||
+    position.quantity < 0
+  ) {
+    throw new Error("Invalid transaction position.");
+  }
+
+  if (
+    position.total_cost === null ||
+    position.total_cost === undefined
+  ) {
+    throw new Error("Invalid position cost.");
+  }
+
+  return {
+    id: position.id,
+    portfolio_id: position.portfolio_id,
+    printing_id: position.printing_id,
+    quantity: position.quantity,
+    total_cost: String(position.total_cost),
+    updated_at: position.updated_at
+  };
 }
 
 function mapTransactionError(error) {
@@ -142,7 +315,10 @@ function mapTransactionError(error) {
       );
     }
 
-    if (error.status === 401 || error.status === 403) {
+    if (
+      error.status === 401 ||
+      error.status === 403
+    ) {
       return errorResponse(
         "PERMISSION_DENIED",
         "The database rejected this request.",
@@ -181,6 +357,7 @@ export async function handleTransactions(request, env) {
   try {
     const user = await requireAuth(request, env);
     const accessToken = getBearerToken(request);
+
     const url = new URL(request.url);
     const method = request.method.toUpperCase();
 
@@ -248,17 +425,30 @@ export async function handleTransactions(request, env) {
 
       if (!Array.isArray(result.data)) {
         throw new Error(
-          "Unexpected transaction history response"
+          "Unexpected transaction history response."
         );
       }
 
+      const data = result.data.map(transaction => {
+        if (
+          transaction.user_id !== user.id ||
+          transaction.portfolio_id !== portfolioId
+        ) {
+          throw new Error(
+            "Transaction ownership mismatch."
+          );
+        }
+
+        return sanitizeTransaction(transaction);
+      });
+
       return jsonResponse({
         success: true,
-        data: result.data,
+        data,
         pagination: {
           limit,
           offset,
-          returned: result.data.length
+          returned: data.length
         }
       });
     }
@@ -360,39 +550,41 @@ export async function handleTransactions(request, env) {
         typeof data !== "object" ||
         Array.isArray(data) ||
         data.success !== true ||
-        typeof data.replayed !== "boolean" ||
-        !data.transaction ||
-        typeof data.transaction !== "object" ||
-        Array.isArray(data.transaction)
+        typeof data.replayed !== "boolean"
       ) {
         throw new Error(
-          "Unexpected transaction RPC response"
+          "Unexpected transaction RPC response."
         );
       }
+
+      const transaction = sanitizeTransaction(
+        data.transaction
+      );
 
       if (
         data.transaction.user_id !== user.id ||
-        data.transaction.portfolio_id !== portfolioId ||
-        data.transaction.printing_id !== printingId ||
-        data.transaction.idempotency_key !== idempotencyKey
+        transaction.portfolio_id !== portfolioId ||
+        transaction.printing_id !== printingId ||
+        data.transaction.idempotency_key !== idempotencyKey ||
+        transaction.transaction_type !== body.transaction_type ||
+        transaction.quantity !== quantity ||
+        transaction.unit_price !== unitPrice ||
+        transaction.fees !== fees ||
+        transaction.transacted_at !== new Date(transactedAt).toISOString()
       ) {
         throw new Error(
-          "Transaction response ownership mismatch"
+          "Transaction response validation failed."
         );
       }
 
-      if (
-        !data.replayed &&
-        (
-          !data.position ||
-          typeof data.position !== "object" ||
-          data.position.portfolio_id !== portfolioId ||
-          data.position.user_id !== user.id ||
-          data.position.printing_id !== printingId
-        )
-      ) {
-        throw new Error(
-          "Transaction position response is invalid"
+      let position = null;
+
+      if (!data.replayed) {
+        position = sanitizePosition(
+          data.position,
+          user.id,
+          portfolioId,
+          printingId
         );
       }
 
@@ -403,8 +595,8 @@ export async function handleTransactions(request, env) {
           ? "Transaction was already processed."
           : "Transaction completed successfully.",
         data: {
-          transaction: data.transaction,
-          position: data.position || null
+          transaction,
+          position
         }
       }, data.replayed ? 200 : 201);
     }
