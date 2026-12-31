@@ -1,1 +1,63 @@
 
+
+name: Supabase Automation Login Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-login:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+
+    steps:
+      - name: Login to Supabase
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          AUTOMATION_EMAIL: ${{ secrets.AUTOMATION_EMAIL }}
+          AUTOMATION_PASSWORD: ${{ secrets.AUTOMATION_PASSWORD }}
+        run: |
+          set +x
+
+          if [ -z "$SUPABASE_URL" ] || \
+             [ -z "$SUPABASE_PUBLISHABLE_KEY" ] || \
+             [ -z "$AUTOMATION_EMAIL" ] || \
+             [ -z "$AUTOMATION_PASSWORD" ]; then
+            echo "::error::Required secrets are missing."
+            exit 1
+          fi
+
+          RESPONSE=$(mktemp)
+          trap 'rm -f "$RESPONSE"' EXIT
+
+          HTTP_STATUS=$(curl -sS \
+            --connect-timeout 10 \
+            --max-time 20 \
+            -o "$RESPONSE" \
+            -w '%{http_code}' \
+            "$SUPABASE_URL/auth/v1/token?grant_type=password" \
+            -H "apikey: $SUPABASE_PUBLISHABLE_KEY" \
+            -H "Content-Type: application/json" \
+            --data "$(jq -n \
+              --arg email "$AUTOMATION_EMAIL" \
+              --arg password "$AUTOMATION_PASSWORD" \
+              '{email:$email,password:$password}')")
+
+          if [ "$HTTP_STATUS" != "200" ]; then
+            echo "::error::Supabase login failed. HTTP $HTTP_STATUS"
+            exit 1
+          fi
+
+          if ! jq -e \
+            '.access_token | type == "string" and length > 20' \
+            "$RESPONSE" >/dev/null; then
+            echo "::error::Login response did not contain a valid access token."
+            exit 1
+          fi
+
+          echo "Supabase Automation Login: SUCCESS"
+          echo "Access token was not printed."
