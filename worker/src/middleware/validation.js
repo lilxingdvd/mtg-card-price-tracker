@@ -8,11 +8,8 @@ export function isUuid(value) {
 
 export function requireUuid(value, field = "id") {
   if (!isUuid(value)) {
-    throw new ValidationError(
-      `${field} must be a valid UUID`
-    );
+    throw new ValidationError(`${field} must be a valid UUID`);
   }
-
   return value;
 }
 
@@ -37,24 +34,34 @@ export function requireString(
 }
 
 export function requirePositiveInteger(value, field = "quantity") {
+  if (
+    value === null ||
+    value === undefined ||
+    value === "" ||
+    (typeof value !== "number" && typeof value !== "string")
+  ) {
+    throw new ValidationError(`${field} must be a positive integer`);
+  }
+
   const number = Number(value);
 
-  if (
-    !Number.isSafeInteger(number) ||
-    number <= 0
-  ) {
-    throw new ValidationError(
-      `${field} must be a positive integer`
-    );
+  if (!Number.isSafeInteger(number) || number <= 0) {
+    throw new ValidationError(`${field} must be a positive integer`);
   }
 
   return number;
 }
 
-export function requireNonNegativeNumber(
-  value,
-  field = "value"
-) {
+export function requireNonNegativeNumber(value, field = "value") {
+  if (
+    value === null ||
+    value === undefined ||
+    value === "" ||
+    (typeof value !== "number" && typeof value !== "string")
+  ) {
+    throw new ValidationError(`${field} must be a valid number`);
+  }
+
   const number = Number(value);
 
   if (
@@ -80,23 +87,18 @@ export function requireEnum(value, allowed, field = "value") {
   return value;
 }
 
-export function parsePagination(url, {
-  defaultLimit = 20,
-  maxLimit = 100
-} = {}) {
+export function parsePagination(
+  url,
+  { defaultLimit = 20, maxLimit = 100 } = {}
+) {
   const rawLimit = url.searchParams.get("limit");
   const rawOffset = url.searchParams.get("offset");
 
-  const limit = rawLimit === null
-    ? defaultLimit
-    : Number(rawLimit);
-
-  const offset = rawOffset === null
-    ? 0
-    : Number(rawOffset);
+  const limit = rawLimit === null ? defaultLimit : Number(rawLimit);
+  const offset = rawOffset === null ? 0 : Number(rawOffset);
 
   if (
-    !Number.isInteger(limit) ||
+    !Number.isSafeInteger(limit) ||
     limit < 1 ||
     limit > maxLimit
   ) {
@@ -107,10 +109,11 @@ export function parsePagination(url, {
 
   if (
     !Number.isSafeInteger(offset) ||
-    offset < 0
+    offset < 0 ||
+    offset > 1000000
   ) {
     throw new ValidationError(
-      "offset must be a non-negative integer"
+      "offset must be between 0 and 1000000"
     );
   }
 
@@ -120,50 +123,64 @@ export function parsePagination(url, {
 export async function parseJsonBody(request, maxBytes = 16384) {
   const contentType = request.headers.get("Content-Type") || "";
 
-  if (!contentType.toLowerCase().includes("application/json")) {
+  if (!/^application\/json(?:\s*;|$)/i.test(contentType)) {
     throw new ValidationError(
       "Content-Type must be application/json",
       415
     );
   }
 
-  const contentLength = Number(
-    request.headers.get("Content-Length") || 0
-  );
+  const rawLength = request.headers.get("Content-Length");
 
-  if (contentLength > maxBytes) {
-    throw new ValidationError(
-      "Request body is too large",
-      413
-    );
-  }
-
-  const text = await request.text();
-
-  if (new TextEncoder().encode(text).length > maxBytes) {
-    throw new ValidationError(
-      "Request body is too large",
-      413
-    );
-  }
-
-  try {
-    const data = JSON.parse(text);
-
-    if (
-      data === null ||
-      typeof data !== "object" ||
-      Array.isArray(data)
-    ) {
-      throw new Error("Expected JSON object");
+  if (rawLength !== null) {
+    if (!/^\d+$/.test(rawLength)) {
+      throw new ValidationError("Invalid Content-Length", 400);
     }
 
-    return data;
+    if (Number(rawLength) > maxBytes) {
+      throw new ValidationError("Request body is too large", 413);
+    }
+  }
+
+  let text;
+
+  try {
+    text = await request.text();
+  } catch {
+    throw new ValidationError("Could not read request body", 400);
+  }
+
+  if (new TextEncoder().encode(text).length > maxBytes) {
+    throw new ValidationError("Request body is too large", 413);
+  }
+
+  if (!text.trim()) {
+    throw new ValidationError("Request body cannot be empty", 400);
+  }
+
+  let data;
+
+  try {
+    data = JSON.parse(text);
   } catch {
     throw new ValidationError(
-      "Request body contains invalid JSON"
+      "Request body contains invalid JSON",
+      400
     );
   }
+
+  if (
+    data === null ||
+    typeof data !== "object" ||
+    Array.isArray(data)
+  ) {
+    throw new ValidationError(
+      "Request body must be a JSON object",
+      400
+    );
+  }
+
+  return data;
 }
 
 export class ValidationError extends Error {
