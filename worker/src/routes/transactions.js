@@ -62,6 +62,35 @@ function requireMoney(value, field) {
   return normalized;
 }
 
+function normalizeMoney(value) {
+  const text = String(value);
+
+  if (!MONEY_PATTERN.test(text)) {
+    throw new Error(
+      "Invalid monetary value from database."
+    );
+  }
+
+  const parts = text.split(".");
+  const integerPart = parts[0].replace(/^0+(?=\d)/, "");
+  const decimalPart = (parts[1] || "").replace(/0+$/, "");
+
+  return decimalPart
+    ? `${integerPart}.${decimalPart}`
+    : integerPart;
+}
+
+function sameTimestamp(first, second) {
+  const firstTime = Date.parse(first);
+  const secondTime = Date.parse(second);
+
+  return (
+    Number.isFinite(firstTime) &&
+    Number.isFinite(secondTime) &&
+    firstTime === secondTime
+  );
+}
+
 function requireTimestamp(value) {
   if (typeof value !== "string") {
     throw new ValidationError(
@@ -155,7 +184,9 @@ function sanitizeTransaction(transaction) {
     typeof transaction !== "object" ||
     Array.isArray(transaction)
   ) {
-    throw new Error("Invalid transaction object.");
+    throw new Error(
+      "Invalid transaction object."
+    );
   }
 
   const requiredUuidFields = [
@@ -177,25 +208,43 @@ function sanitizeTransaction(transaction) {
       transaction.transaction_type
     )
   ) {
-    throw new Error("Invalid transaction type.");
+    throw new Error(
+      "Invalid transaction type."
+    );
   }
 
   if (
     !Number.isSafeInteger(transaction.quantity) ||
     transaction.quantity <= 0
   ) {
-    throw new Error("Invalid transaction quantity.");
+    throw new Error(
+      "Invalid transaction quantity."
+    );
   }
 
   if (
     transaction.currency !== "USD" ||
-    typeof transaction.unit_price !== "string" &&
-    typeof transaction.unit_price !== "number" ||
-    typeof transaction.fees !== "string" &&
-    typeof transaction.fees !== "number"
+    (
+      typeof transaction.unit_price !== "string" &&
+      typeof transaction.unit_price !== "number"
+    ) ||
+    (
+      typeof transaction.fees !== "string" &&
+      typeof transaction.fees !== "number"
+    )
   ) {
-    throw new Error("Invalid transaction monetary data.");
+    throw new Error(
+      "Invalid transaction monetary data."
+    );
   }
+
+  const unitPrice = normalizeMoney(
+    transaction.unit_price
+  );
+
+  const fees = normalizeMoney(
+    transaction.fees
+  );
 
   const transactedAt = requireTimestamp(
     transaction.transacted_at
@@ -207,22 +256,27 @@ function sanitizeTransaction(transaction) {
     printing_id: transaction.printing_id,
     transaction_type: transaction.transaction_type,
     quantity: transaction.quantity,
-    unit_price: String(transaction.unit_price),
-    fees: String(transaction.fees),
+    unit_price: unitPrice,
+    fees,
     currency: transaction.currency,
     transacted_at: transactedAt,
     notes: transaction.notes ?? null,
     cost_basis: transaction.cost_basis === null
       ? null
-      : String(transaction.cost_basis),
+      : normalizeMoney(transaction.cost_basis),
     realized_profit: transaction.realized_profit === null
       ? null
-      : String(transaction.realized_profit),
+      : normalizeMoney(transaction.realized_profit),
     created_at: transaction.created_at
   };
 }
 
-function sanitizePosition(position, userId, portfolioId, printingId) {
+function sanitizePosition(
+  position,
+  userId,
+  portfolioId,
+  printingId
+) {
   if (
     !position ||
     typeof position !== "object" ||
@@ -234,14 +288,18 @@ function sanitizePosition(position, userId, portfolioId, printingId) {
     !Number.isSafeInteger(position.quantity) ||
     position.quantity < 0
   ) {
-    throw new Error("Invalid transaction position.");
+    throw new Error(
+      "Invalid transaction position."
+    );
   }
 
   if (
     position.total_cost === null ||
     position.total_cost === undefined
   ) {
-    throw new Error("Invalid position cost.");
+    throw new Error(
+      "Invalid position cost."
+    );
   }
 
   return {
@@ -249,7 +307,7 @@ function sanitizePosition(position, userId, portfolioId, printingId) {
     portfolio_id: position.portfolio_id,
     printing_id: position.printing_id,
     quantity: position.quantity,
-    total_cost: String(position.total_cost),
+    total_cost: normalizeMoney(position.total_cost),
     updated_at: position.updated_at
   };
 }
@@ -377,7 +435,7 @@ export async function handleTransactions(request, env) {
 
       params.set(
         "select",
-        "id,portfolio_id,printing_id,transaction_type,quantity,unit_price,fees,currency,transacted_at,notes,cost_basis,realized_profit,created_at"
+        "id,portfolio_id,printing_id,transaction_type,quantity,unit_price,fees,currency,transacted_at,notes,cost_basis,realized_profit,created_at,user_id"
       );
 
       params.set("user_id", `eq.${user.id}`);
@@ -430,12 +488,15 @@ export async function handleTransactions(request, env) {
       }
 
       const data = result.data.map(transaction => {
-        if (
-          transaction.user_id !== user.id ||
-          transaction.portfolio_id !== portfolioId
-        ) {
+        if (transaction.user_id !== user.id) {
           throw new Error(
             "Transaction ownership mismatch."
+          );
+        }
+
+        if (transaction.portfolio_id !== portfolioId) {
+          throw new Error(
+            "Transaction portfolio mismatch."
           );
         }
 
@@ -512,7 +573,10 @@ export async function handleTransactions(request, env) {
 
       let notes = null;
 
-      if (body.notes !== undefined && body.notes !== null) {
+      if (
+        body.notes !== undefined &&
+        body.notes !== null
+      ) {
         notes = requireString(
           body.notes,
           "notes",
@@ -568,9 +632,14 @@ export async function handleTransactions(request, env) {
         data.transaction.idempotency_key !== idempotencyKey ||
         transaction.transaction_type !== body.transaction_type ||
         transaction.quantity !== quantity ||
-        transaction.unit_price !== unitPrice ||
-        transaction.fees !== fees ||
-        transaction.transacted_at !== new Date(transactedAt).toISOString()
+        normalizeMoney(transaction.unit_price) !==
+          normalizeMoney(unitPrice) ||
+        normalizeMoney(transaction.fees) !==
+          normalizeMoney(fees) ||
+        !sameTimestamp(
+          transaction.transacted_at,
+          transactedAt
+        )
       ) {
         throw new Error(
           "Transaction response validation failed."
