@@ -5,6 +5,7 @@ import { handleCards } from "./routes/cards.js";
 import { handleCardDetail } from "./routes/card-detail.js";
 import { handlePrintingDetail } from "./routes/printings.js";
 import { handlePrices } from "./routes/prices.js";
+import { handlePriceHistory } from "./routes/history.js";
 
 function methodNotAllowed(allowed) {
   return jsonResponse({
@@ -78,6 +79,22 @@ export async function handleRequest(request, env, ctx) {
       request,
       env,
       priceMatch[1]
+    );
+  }
+
+  const historyMatch = path.match(
+    /^\/api\/history\/([^/]+)$/
+  );
+
+  if (historyMatch) {
+    if (method !== "GET") {
+      return methodNotAllowed("GET");
+    }
+
+    return handlePriceHistory(
+      request,
+      env,
+      historyMatch[1]
     );
   }
 
