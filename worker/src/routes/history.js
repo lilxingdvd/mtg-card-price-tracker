@@ -4,7 +4,8 @@ import { jsonResponse, errorResponse } from "../response.js";
 import {
   requireUuid,
   requireString,
-  parsePagination
+  parsePagination,
+  ValidationError
 } from "../middleware/validation.js";
 
 export async function handlePriceHistory(request, env, printingId) {
@@ -26,7 +27,7 @@ export async function handlePriceHistory(request, env, printingId) {
 
     params.set("printing_id", `eq.${id}`);
     params.set("currency", "eq.USD");
-    params.set("order", "captured_at.desc");
+    params.set("order", "captured_at.desc,id.desc");
     params.set("limit", String(limit));
     params.set("offset", String(offset));
 
@@ -38,6 +39,10 @@ export async function handlePriceHistory(request, env, printingId) {
         max: 50
       });
 
+      if (!/^[a-zA-Z0-9 _.-]+$/.test(safeSource)) {
+        throw new ValidationError("Invalid price source");
+      }
+
       params.set("source", `eq.${safeSource}`);
     }
 
@@ -45,6 +50,24 @@ export async function handlePriceHistory(request, env, printingId) {
       env,
       `/price_snapshots?${params.toString()}`
     );
+
+    if (!Array.isArray(result.data)) {
+      throw new Error("Unexpected price history response");
+    }
+
+    for (const item of result.data) {
+      if (
+        item.printing_id !== id ||
+        item.currency !== "USD" ||
+        !item.source ||
+        !Number.isFinite(Number(item.price)) ||
+        Number(item.price) < 0 ||
+        typeof item.captured_at !== "string" ||
+        !Number.isFinite(Date.parse(item.captured_at))
+      ) {
+        throw new Error("Invalid price history record");
+      }
+    }
 
     return jsonResponse({
       success: true,
@@ -54,14 +77,12 @@ export async function handlePriceHistory(request, env, printingId) {
       pagination: {
         limit,
         offset,
-        returned: Array.isArray(result.data)
-          ? result.data.length
-          : 0
+        returned: result.data.length
       }
     });
 
   } catch (error) {
-    if (error.name === "ValidationError") {
+    if (error instanceof ValidationError) {
       return errorResponse(
         "VALIDATION_ERROR",
         error.message,
@@ -69,12 +90,15 @@ export async function handlePriceHistory(request, env, printingId) {
       );
     }
 
-    console.error("Price history lookup failed:", error);
+    console.error("Price history lookup failed:", {
+      code: error?.code || "UNKNOWN",
+      status: error?.status || 500
+    });
 
     return errorResponse(
       "PRICE_HISTORY_FAILED",
       "Could not retrieve price history.",
-      503
+      error?.status === 503 ? 503 : 502
     );
   }
 }
