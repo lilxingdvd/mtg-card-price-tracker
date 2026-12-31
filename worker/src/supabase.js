@@ -10,10 +10,24 @@ const ALLOWED_METHODS = new Set([
 const REQUEST_TIMEOUT_MS = 10000;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
+export class SupabaseError extends Error {
+  constructor(status, code, dbCode = null) {
+    super("Supabase request failed");
+    this.name = "SupabaseError";
+    this.status = status;
+    this.code = code;
+    this.dbCode =
+      typeof dbCode === "string" &&
+      /^[0-9A-Z]{5}$/.test(dbCode)
+        ? dbCode
+        : null;
+  }
+}
+
 export function createSupabaseHeaders(env, accessToken = null) {
   const config = getConfig(env);
 
-  const headers = new Headers({
+  return new Headers({
     "apikey": config.supabasePublishableKey,
     "Authorization": `Bearer ${
       accessToken || config.supabasePublishableKey
@@ -21,8 +35,71 @@ export function createSupabaseHeaders(env, accessToken = null) {
     "Content-Type": "application/json",
     "Accept": "application/json"
   });
+}
 
-  return headers;
+async function readLimitedResponse(response) {
+  const contentLength = response.headers.get("Content-Length");
+
+  if (
+    contentLength !== null &&
+    /^\d+$/.test(contentLength) &&
+    Number(contentLength) > MAX_RESPONSE_BYTES
+  ) {
+    throw new SupabaseError(
+      502,
+      "SUPABASE_RESPONSE_TOO_LARGE"
+    );
+  }
+
+  if (!response.body) {
+    return "";
+  }
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+
+      if (done) break;
+
+      totalBytes += value.byteLength;
+
+      if (totalBytes > MAX_RESPONSE_BYTES) {
+        await reader.cancel();
+
+        throw new SupabaseError(
+          502,
+          "SUPABASE_RESPONSE_TOO_LARGE"
+        );
+      }
+
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  try {
+    return new TextDecoder("utf-8", {
+      fatal: true
+    }).decode(combined);
+  } catch {
+    throw new SupabaseError(
+      502,
+      "SUPABASE_INVALID_RESPONSE"
+    );
+  }
 }
 
 export async function supabaseFetch(
@@ -64,7 +141,10 @@ export async function supabaseFetch(
     throw new Error("Invalid Supabase access token");
   }
 
-  const headers = createSupabaseHeaders(env, accessToken);
+  const headers = createSupabaseHeaders(
+    env,
+    accessToken
+  );
 
   if (prefer !== undefined) {
     if (
@@ -88,48 +168,31 @@ export async function supabaseFetch(
         body: body === undefined
           ? undefined
           : JSON.stringify(body),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+        signal: AbortSignal.timeout(
+          REQUEST_TIMEOUT_MS
+        )
       }
     );
   } catch {
-    const error = new Error("Supabase service unavailable");
-    error.status = 503;
-    error.code = "SUPABASE_UNAVAILABLE";
-    throw error;
-  }
-
-  const contentLength = response.headers.get("Content-Length");
-
-  if (
-    contentLength !== null &&
-    /^\d+$/.test(contentLength) &&
-    Number(contentLength) > MAX_RESPONSE_BYTES
-  ) {
-    const error = new Error("Supabase response is too large");
-    error.status = 502;
-    error.code = "SUPABASE_RESPONSE_TOO_LARGE";
-    throw error;
+    throw new SupabaseError(
+      503,
+      "SUPABASE_UNAVAILABLE"
+    );
   }
 
   let responseText;
 
   try {
-    responseText = await response.text();
-  } catch {
-    const error = new Error("Could not read Supabase response");
-    error.status = 502;
-    error.code = "SUPABASE_INVALID_RESPONSE";
-    throw error;
-  }
+    responseText = await readLimitedResponse(response);
+  } catch (error) {
+    if (error instanceof SupabaseError) {
+      throw error;
+    }
 
-  if (
-    new TextEncoder().encode(responseText).length >
-    MAX_RESPONSE_BYTES
-  ) {
-    const error = new Error("Supabase response is too large");
-    error.status = 502;
-    error.code = "SUPABASE_RESPONSE_TOO_LARGE";
-    throw error;
+    throw new SupabaseError(
+      502,
+      "SUPABASE_INVALID_RESPONSE"
+    );
   }
 
   let data = null;
@@ -138,18 +201,26 @@ export async function supabaseFetch(
     try {
       data = JSON.parse(responseText);
     } catch {
-      const error = new Error("Supabase returned invalid JSON");
-      error.status = 502;
-      error.code = "SUPABASE_INVALID_RESPONSE";
-      throw error;
+      throw new SupabaseError(
+        502,
+        "SUPABASE_INVALID_RESPONSE"
+      );
     }
   }
 
   if (!response.ok) {
-    const error = new Error("Supabase request failed");
-    error.status = response.status;
-    error.code = "SUPABASE_ERROR";
-    throw error;
+    const dbCode =
+      data &&
+      typeof data === "object" &&
+      typeof data.code === "string"
+        ? data.code
+        : null;
+
+    throw new SupabaseError(
+      response.status,
+      "SUPABASE_ERROR",
+      dbCode
+    );
   }
 
   return {
