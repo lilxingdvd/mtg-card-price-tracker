@@ -41,6 +41,9 @@ const MONEY_PATTERN =
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+const TIMESTAMP_PATTERN =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?(Z|([+-])(\d{2}):(\d{2}))$/;
+
 function requireMoney(value, field) {
   if (
     typeof value !== "number" &&
@@ -80,33 +83,25 @@ function normalizeMoney(value) {
     : integerPart;
 }
 
-function sameTimestamp(first, second) {
-  const firstTime = Date.parse(first);
-  const secondTime = Date.parse(second);
-
-  return (
-    Number.isFinite(firstTime) &&
-    Number.isFinite(secondTime) &&
-    firstTime === secondTime
-  );
-}
-
-function requireTimestamp(value) {
+/**
+ * Convert an ISO 8601 timestamp into exact Unix microseconds.
+ *
+ * Supports:
+ * - Z
+ * - +HH:MM / -HH:MM
+ * - 1 to 6 fractional-second digits
+ *
+ * BigInt is used to avoid losing microsecond precision.
+ */
+function timestampToMicroseconds(value) {
   if (typeof value !== "string") {
-    throw new ValidationError(
-      "transacted_at must be an ISO 8601 timestamp."
-    );
+    return null;
   }
 
-  const pattern =
-    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(Z|([+-])(\d{2}):(\d{2}))$/;
-
-  const match = value.match(pattern);
+  const match = value.match(TIMESTAMP_PATTERN);
 
   if (!match) {
-    throw new ValidationError(
-      "transacted_at must be an ISO 8601 timestamp with timezone."
-    );
+    return null;
   }
 
   const year = Number(match[1]);
@@ -115,6 +110,10 @@ function requireTimestamp(value) {
   const hour = Number(match[4]);
   const minute = Number(match[5]);
   const second = Number(match[6]);
+
+  const fraction = match[7] || "";
+
+  const timezoneSign = match[9] || "+";
 
   const timezoneHour = match[10]
     ? Number(match[10])
@@ -134,11 +133,12 @@ function requireTimestamp(value) {
     second > 59 ||
     timezoneHour > 14 ||
     timezoneMinute > 59 ||
-    (timezoneHour === 14 && timezoneMinute !== 0)
+    (
+      timezoneHour === 14 &&
+      timezoneMinute !== 0
+    )
   ) {
-    throw new ValidationError(
-      "transacted_at contains an invalid date or time."
-    );
+    return null;
   }
 
   const leapYear =
@@ -164,14 +164,86 @@ function requireTimestamp(value) {
     day < 1 ||
     day > daysInMonth[month - 1]
   ) {
-    throw new ValidationError(
-      "transacted_at contains an invalid calendar date."
-    );
+    return null;
   }
 
-  if (!Number.isFinite(Date.parse(value))) {
+  /*
+   * Construct the UTC date without Date.UTC's
+   * special handling of years 0 through 99.
+   */
+  const date = new Date(0);
+
+  date.setUTCFullYear(
+    year,
+    month - 1,
+    day
+  );
+
+  date.setUTCHours(
+    hour,
+    minute,
+    second,
+    0
+  );
+
+  const localMilliseconds = date.getTime();
+
+  if (!Number.isFinite(localMilliseconds)) {
+    return null;
+  }
+
+  const offsetMinutes =
+    (timezoneSign === "+" ? 1 : -1) *
+    (
+      timezoneHour * 60 +
+      timezoneMinute
+    );
+
+  /*
+   * ISO offset:
+   * +07:00 means local time is ahead of UTC,
+   * therefore subtract 7 hours to obtain UTC.
+   */
+  const utcMilliseconds =
+    localMilliseconds -
+    offsetMinutes * 60 * 1000;
+
+  /*
+   * Pad fractional seconds to exactly 6 digits.
+   * Example:
+   * .1      -> 100000 microseconds
+   * .123    -> 123000 microseconds
+   * .123456 -> 123456 microseconds
+   */
+  const microsecondPart = fraction.padEnd(6, "0");
+
+  return (
+    BigInt(utcMilliseconds) * 1000n +
+    BigInt(microsecondPart || "0")
+  );
+}
+
+function sameTimestamp(first, second) {
+  const firstTime =
+    timestampToMicroseconds(first);
+
+  const secondTime =
+    timestampToMicroseconds(second);
+
+  return (
+    firstTime !== null &&
+    secondTime !== null &&
+    firstTime === secondTime
+  );
+}
+
+function requireTimestamp(value) {
+  const timestamp =
+    timestampToMicroseconds(value);
+
+  if (timestamp === null) {
     throw new ValidationError(
-      "transacted_at is invalid."
+      "transacted_at must be a valid ISO 8601 timestamp with timezone and up to 6 fractional-second digits."
     );
   }
 
@@ -261,10 +333,10 @@ function sanitizeTransaction(transaction) {
     currency: transaction.currency,
     transacted_at: transactedAt,
     notes: transaction.notes ?? null,
-    cost_basis: transaction.cost_basis === null
+    cost_basis: transaction.cost_basis == null
       ? null
       : normalizeMoney(transaction.cost_basis),
-    realized_profit: transaction.realized_profit === null
+    realized_profit: transaction.realized_profit == null
       ? null
       : normalizeMoney(transaction.realized_profit),
     created_at: transaction.created_at
