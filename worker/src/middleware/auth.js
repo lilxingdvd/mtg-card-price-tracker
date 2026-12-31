@@ -2,11 +2,15 @@
 import { getConfig } from "../config.js";
 
 export class AuthError extends Error {
-  constructor(message = "Authentication required", status = 401) {
+  constructor(
+    message = "Authentication required",
+    status = 401,
+    code = "AUTHENTICATION_REQUIRED"
+  ) {
     super(message);
     this.name = "AuthError";
     this.status = status;
-    this.code = "AUTHENTICATION_REQUIRED";
+    this.code = code;
   }
 }
 
@@ -28,7 +32,18 @@ export function getBearerToken(request) {
 
 export async function requireAuth(request, env) {
   const token = getBearerToken(request);
-  const config = getConfig(env);
+
+  let config;
+
+  try {
+    config = getConfig(env);
+  } catch {
+    throw new AuthError(
+      "Authentication service is not configured",
+      503,
+      "AUTH_SERVICE_UNAVAILABLE"
+    );
+  }
 
   let response;
 
@@ -41,14 +56,16 @@ export async function requireAuth(request, env) {
           "apikey": config.supabasePublishableKey,
           "Authorization": `Bearer ${token}`,
           "Accept": "application/json"
-        }
+        },
+        signal: AbortSignal.timeout(10000)
       }
     );
   } catch {
-    const error = new Error("Authentication service unavailable");
-    error.status = 503;
-    error.code = "AUTH_SERVICE_UNAVAILABLE";
-    throw error;
+    throw new AuthError(
+      "Authentication service unavailable",
+      503,
+      "AUTH_SERVICE_UNAVAILABLE"
+    );
   }
 
   if (response.status === 401 || response.status === 403) {
@@ -56,10 +73,11 @@ export async function requireAuth(request, env) {
   }
 
   if (!response.ok) {
-    const error = new Error("Could not verify login session");
-    error.status = 503;
-    error.code = "AUTH_VERIFICATION_FAILED";
-    throw error;
+    throw new AuthError(
+      "Could not verify login session",
+      503,
+      "AUTH_VERIFICATION_FAILED"
+    );
   }
 
   let user;
@@ -67,16 +85,17 @@ export async function requireAuth(request, env) {
   try {
     user = await response.json();
   } catch {
-    const error = new Error("Invalid authentication response");
-    error.status = 503;
-    error.code = "AUTH_INVALID_RESPONSE";
-    throw error;
+    throw new AuthError(
+      "Invalid authentication response",
+      503,
+      "AUTH_INVALID_RESPONSE"
+    );
   }
 
   if (
     !user ||
     typeof user.id !== "string" ||
-    !user.id
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(user.id)
   ) {
     throw new AuthError("Invalid user identity");
   }
