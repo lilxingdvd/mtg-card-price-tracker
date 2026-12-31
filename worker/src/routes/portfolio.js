@@ -6,7 +6,8 @@ import {
 
 import {
   parsePagination,
-  parseJsonBody
+  parseJsonBody,
+  ValidationError
 } from "../middleware/validation.js";
 
 import { supabaseFetch } from "../supabase.js";
@@ -19,7 +20,6 @@ export async function handlePortfolio(request, env) {
     const method = request.method.toUpperCase();
     const accessToken = getBearerToken(request);
 
-    // GET: List portfolios owned by this user.
     if (method === "GET") {
       const { limit, offset } = parsePagination(url, {
         defaultLimit: 20,
@@ -55,7 +55,6 @@ export async function handlePortfolio(request, env) {
       });
     }
 
-    // POST: Create a portfolio.
     if (method === "POST") {
       const body = await parseJsonBody(request);
 
@@ -108,7 +107,6 @@ export async function handlePortfolio(request, env) {
         );
       }
 
-      // user_id is always taken from the verified JWT.
       const result = await supabaseFetch(
         env,
         "/portfolios",
@@ -148,8 +146,8 @@ export async function handlePortfolio(request, env) {
 
   } catch (error) {
     if (
-      error.name === "ValidationError" ||
-      error.name === "AuthError"
+      error instanceof ValidationError ||
+      error?.name === "AuthError"
     ) {
       return errorResponse(
         error.code || "REQUEST_FAILED",
