@@ -1,9 +1,14 @@
 
-import { requireAuth } from "../middleware/auth.js";
+import {
+  requireAuth,
+  getBearerToken
+} from "../middleware/auth.js";
+
 import {
   parsePagination,
   parseJsonBody
 } from "../middleware/validation.js";
+
 import { supabaseFetch } from "../supabase.js";
 import { jsonResponse, errorResponse } from "../response.js";
 
@@ -12,9 +17,9 @@ export async function handlePortfolio(request, env) {
     const user = await requireAuth(request, env);
     const url = new URL(request.url);
     const method = request.method.toUpperCase();
-    const accessToken = getToken(request);
+    const accessToken = getBearerToken(request);
 
-    // GET: List portfolios owned by the signed-in user.
+    // GET: List portfolios owned by this user.
     if (method === "GET") {
       const { limit, offset } = parsePagination(url, {
         defaultLimit: 20,
@@ -22,9 +27,10 @@ export async function handlePortfolio(request, env) {
       });
 
       const params = new URLSearchParams();
+
       params.set("select", "id,name,currency,created_at");
       params.set("user_id", `eq.${user.id}`);
-      params.set("order", "created_at.desc");
+      params.set("order", "created_at.desc,id.desc");
       params.set("limit", String(limit));
       params.set("offset", String(offset));
 
@@ -33,6 +39,10 @@ export async function handlePortfolio(request, env) {
         `/portfolios?${params.toString()}`,
         { accessToken }
       );
+
+      if (!Array.isArray(result.data)) {
+        throw new Error("Unexpected portfolio response");
+      }
 
       return jsonResponse({
         success: true,
@@ -45,21 +55,9 @@ export async function handlePortfolio(request, env) {
       });
     }
 
-    // POST: Create a new portfolio.
+    // POST: Create a portfolio.
     if (method === "POST") {
       const body = await parseJsonBody(request);
-
-      if (
-        !body ||
-        typeof body !== "object" ||
-        Array.isArray(body)
-      ) {
-        return errorResponse(
-          "INVALID_BODY",
-          "Request body must be a JSON object.",
-          400
-        );
-      }
 
       const allowedFields = ["name", "currency"];
       const unknownFields = Object.keys(body).filter(
@@ -74,16 +72,22 @@ export async function handlePortfolio(request, env) {
         );
       }
 
-      const name =
+      const rawName =
         body.name === undefined
           ? "My Portfolio"
           : body.name;
 
-      if (
-        typeof name !== "string" ||
-        name.trim().length < 1 ||
-        name.trim().length > 60
-      ) {
+      if (typeof rawName !== "string") {
+        return errorResponse(
+          "INVALID_PORTFOLIO_NAME",
+          "Portfolio name must be a string.",
+          400
+        );
+      }
+
+      const name = rawName.trim();
+
+      if (name.length < 1 || name.length > 60) {
         return errorResponse(
           "INVALID_PORTFOLIO_NAME",
           "Portfolio name must contain 1 to 60 characters.",
@@ -104,8 +108,7 @@ export async function handlePortfolio(request, env) {
         );
       }
 
-      // user_id always comes from the verified login,
-      // never from the request body.
+      // user_id is always taken from the verified JWT.
       const result = await supabaseFetch(
         env,
         "/portfolios",
@@ -114,12 +117,21 @@ export async function handlePortfolio(request, env) {
           accessToken,
           body: {
             user_id: user.id,
-            name: name.trim(),
+            name,
             currency: "USD"
           },
           prefer: "return=representation"
         }
       );
+
+      if (
+        !Array.isArray(result.data) ||
+        result.data.length !== 1 ||
+        result.data[0].user_id !== user.id ||
+        result.data[0].currency !== "USD"
+      ) {
+        throw new Error("Unexpected portfolio creation response");
+      }
 
       return jsonResponse({
         success: true,
@@ -146,23 +158,15 @@ export async function handlePortfolio(request, env) {
       );
     }
 
-    console.error("Portfolio operation failed:", error);
+    console.error("Portfolio operation failed:", {
+      code: error?.code || "UNKNOWN",
+      status: error?.status || 500
+    });
 
     return errorResponse(
       "PORTFOLIO_FAILED",
       "Could not process portfolio request.",
-      error.status === 503 ? 503 : 500
+      error?.status === 503 ? 503 : 502
     );
   }
-}
-
-function getToken(request) {
-  const authorization = request.headers.get("Authorization");
-  const match = authorization?.match(/^Bearer\s+(\S+)$/i);
-
-  if (!match) {
-    throw new Error("Missing access token.");
-  }
-
-  return match[1];
 }
