@@ -4,7 +4,7 @@ import { errorResponse } from "../response.js";
 export function handleError(error) {
   if (error?.name === "ValidationError") {
     return errorResponse(
-      "VALIDATION_ERROR",
+      error.code || "VALIDATION_ERROR",
       error.message,
       error.status || 400
     );
@@ -12,12 +12,32 @@ export function handleError(error) {
 
   if (error?.name === "AuthError") {
     return errorResponse(
-      error.status === 503
-        ? "AUTH_SERVICE_UNAVAILABLE"
-        : "AUTHENTICATION_REQUIRED",
+      error.code || "AUTHENTICATION_REQUIRED",
       error.message,
       error.status || 401
     );
+  }
+
+  if (error?.name === "SupabaseError") {
+    const safeErrors = {
+      400: ["BAD_REQUEST", "The request contains invalid data."],
+      401: ["UNAUTHORIZED", "Authentication is required."],
+      403: ["FORBIDDEN", "You do not have permission to perform this action."],
+      404: ["NOT_FOUND", "The requested resource was not found."],
+      408: ["UPSTREAM_TIMEOUT", "The external service timed out."],
+      409: ["CONFLICT", "The request conflicts with existing data."],
+      413: ["UPSTREAM_RESPONSE_TOO_LARGE", "The external response is too large."],
+      429: ["RATE_LIMITED", "Too many requests. Please try again later."],
+      502: ["BAD_GATEWAY", "An external service returned an invalid response."],
+      503: ["SERVICE_UNAVAILABLE", "A required service is temporarily unavailable."]
+    };
+
+    const [code, message] = safeErrors[error.status] || [
+      "UPSTREAM_ERROR",
+      "The external service request failed."
+    ];
+
+    return errorResponse(code, message, error.status);
   }
 
   if (
