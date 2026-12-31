@@ -1,5 +1,6 @@
 
 import { jsonResponse } from "./response.js";
+
 import { handleHealth } from "./routes/health.js";
 import { handleCards } from "./routes/cards.js";
 import { handleCardDetail } from "./routes/card-detail.js";
@@ -7,99 +8,199 @@ import { handlePrintingDetail } from "./routes/printings.js";
 import { handlePrices } from "./routes/prices.js";
 import { handlePriceHistory } from "./routes/history.js";
 import { handleWatchlist } from "./routes/watchlist.js";
+import { handlePortfolio } from "./routes/portfolio.js";
 
-function methodNotAllowed(allowed) {
-  return jsonResponse({
-    success: false,
-    error: {
-      code: "METHOD_NOT_ALLOWED",
-      message: "The requested HTTP method is not allowed."
-    }
-  }, 405, { Allow: allowed });
-}
 
 export async function handleRequest(request, env, ctx) {
   const url = new URL(request.url);
+  const path = normalizePath(url.pathname);
   const method = request.method.toUpperCase();
-  const path = url.pathname.replace(/\/+$/, "") || "/";
+
+  // ----------------------------------------
+  // HEALTH CHECK
+  // ----------------------------------------
 
   if (path === "/health") {
-    if (method !== "GET") return methodNotAllowed("GET");
+    if (method !== "GET") {
+      return methodNotAllowed(["GET"]);
+    }
+
     return handleHealth(request, env);
   }
 
+
+  // ----------------------------------------
+  // PUBLIC CARD CATALOG
+  // ----------------------------------------
+
   if (path === "/api/cards") {
-    if (method !== "GET") return methodNotAllowed("GET");
+    if (method !== "GET") {
+      return methodNotAllowed(["GET"]);
+    }
+
     return handleCards(request, env);
   }
+
+
+  // ----------------------------------------
+  // PUBLIC CARD DETAIL
+  // ----------------------------------------
 
   const cardMatch = path.match(/^\/api\/cards\/([^/]+)$/);
 
   if (cardMatch) {
-    if (method !== "GET") return methodNotAllowed("GET");
-    return handleCardDetail(request, env, cardMatch[1]);
+    if (method !== "GET") {
+      return methodNotAllowed(["GET"]);
+    }
+
+    return handleCardDetail(
+      request,
+      env,
+      decodePathParameter(cardMatch[1])
+    );
   }
+
+
+  // ----------------------------------------
+  // PUBLIC PRINTING DETAIL
+  // ----------------------------------------
 
   const printingMatch = path.match(
     /^\/api\/printings\/([^/]+)$/
   );
 
   if (printingMatch) {
-    if (method !== "GET") return methodNotAllowed("GET");
+    if (method !== "GET") {
+      return methodNotAllowed(["GET"]);
+    }
 
     return handlePrintingDetail(
       request,
       env,
-      printingMatch[1]
+      decodePathParameter(printingMatch[1])
     );
   }
 
-  const priceMatch = path.match(
+
+  // ----------------------------------------
+  // PUBLIC CURRENT PRICES
+  // ----------------------------------------
+
+  const pricesMatch = path.match(
     /^\/api\/prices\/([^/]+)$/
   );
 
-  if (priceMatch) {
-    if (method !== "GET") return methodNotAllowed("GET");
-    return handlePrices(request, env, priceMatch[1]);
+  if (pricesMatch) {
+    if (method !== "GET") {
+      return methodNotAllowed(["GET"]);
+    }
+
+    return handlePrices(
+      request,
+      env,
+      decodePathParameter(pricesMatch[1])
+    );
   }
+
+
+  // ----------------------------------------
+  // PUBLIC PRICE HISTORY
+  // ----------------------------------------
 
   const historyMatch = path.match(
     /^\/api\/history\/([^/]+)$/
   );
 
   if (historyMatch) {
-    if (method !== "GET") return methodNotAllowed("GET");
+    if (method !== "GET") {
+      return methodNotAllowed(["GET"]);
+    }
 
     return handlePriceHistory(
       request,
       env,
-      historyMatch[1]
+      decodePathParameter(historyMatch[1])
     );
   }
 
+
+  // ----------------------------------------
+  // MEMBER WATCHLIST
+  // ----------------------------------------
+
   if (path === "/api/watchlist") {
     if (!["GET", "POST", "DELETE"].includes(method)) {
-      return methodNotAllowed("GET, POST, DELETE");
+      return methodNotAllowed(["GET", "POST", "DELETE"]);
     }
 
     return handleWatchlist(request, env);
   }
 
-  if (path.startsWith("/api/")) {
-    return jsonResponse({
-      success: false,
-      error: {
-        code: "NOT_IMPLEMENTED",
-        message: "This API endpoint is not available yet."
-      }
-    }, 501);
+
+  // ----------------------------------------
+  // MEMBER PORTFOLIO
+  // ----------------------------------------
+
+  if (path === "/api/portfolio") {
+    if (!["GET", "POST"].includes(method)) {
+      return methodNotAllowed(["GET", "POST"]);
+    }
+
+    return handlePortfolio(request, env);
   }
 
-  return jsonResponse({
-    success: false,
-    error: {
-      code: "NOT_FOUND",
-      message: "The requested endpoint does not exist."
+
+  // ----------------------------------------
+  // UNKNOWN API ROUTE
+  // ----------------------------------------
+
+  return jsonResponse(
+    {
+      success: false,
+      error: {
+        code: "NOT_FOUND",
+        message: "The requested API endpoint does not exist."
+      }
+    },
+    404
+  );
+}
+
+
+// ----------------------------------------
+// HELPER FUNCTIONS
+// ----------------------------------------
+
+function normalizePath(path) {
+  if (path.length > 1 && path.endsWith("/")) {
+    return path.replace(/\/+$/, "");
+  }
+
+  return path;
+}
+
+
+function decodePathParameter(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+
+function methodNotAllowed(allowedMethods) {
+  return jsonResponse(
+    {
+      success: false,
+      error: {
+        code: "METHOD_NOT_ALLOWED",
+        message: "The HTTP method is not allowed for this endpoint."
+      }
+    },
+    405,
+    {
+      "Allow": allowedMethods.join(", ")
     }
-  }, 404);
+  );
 }
