@@ -6,6 +6,7 @@ import { handleCardDetail } from "./routes/card-detail.js";
 import { handlePrintingDetail } from "./routes/printings.js";
 import { handlePrices } from "./routes/prices.js";
 import { handlePriceHistory } from "./routes/history.js";
+import { handleWatchlist } from "./routes/watchlist.js";
 
 function methodNotAllowed(allowed) {
   return jsonResponse({
@@ -14,9 +15,7 @@ function methodNotAllowed(allowed) {
       code: "METHOD_NOT_ALLOWED",
       message: "The requested HTTP method is not allowed."
     }
-  }, 405, {
-    Allow: allowed
-  });
+  }, 405, { Allow: allowed });
 }
 
 export async function handleRequest(request, env, ctx) {
@@ -25,28 +24,19 @@ export async function handleRequest(request, env, ctx) {
   const path = url.pathname.replace(/\/+$/, "") || "/";
 
   if (path === "/health") {
-    if (method !== "GET") {
-      return methodNotAllowed("GET");
-    }
-
+    if (method !== "GET") return methodNotAllowed("GET");
     return handleHealth(request, env);
   }
 
   if (path === "/api/cards") {
-    if (method !== "GET") {
-      return methodNotAllowed("GET");
-    }
-
+    if (method !== "GET") return methodNotAllowed("GET");
     return handleCards(request, env);
   }
 
   const cardMatch = path.match(/^\/api\/cards\/([^/]+)$/);
 
   if (cardMatch) {
-    if (method !== "GET") {
-      return methodNotAllowed("GET");
-    }
-
+    if (method !== "GET") return methodNotAllowed("GET");
     return handleCardDetail(request, env, cardMatch[1]);
   }
 
@@ -55,9 +45,7 @@ export async function handleRequest(request, env, ctx) {
   );
 
   if (printingMatch) {
-    if (method !== "GET") {
-      return methodNotAllowed("GET");
-    }
+    if (method !== "GET") return methodNotAllowed("GET");
 
     return handlePrintingDetail(
       request,
@@ -71,15 +59,8 @@ export async function handleRequest(request, env, ctx) {
   );
 
   if (priceMatch) {
-    if (method !== "GET") {
-      return methodNotAllowed("GET");
-    }
-
-    return handlePrices(
-      request,
-      env,
-      priceMatch[1]
-    );
+    if (method !== "GET") return methodNotAllowed("GET");
+    return handlePrices(request, env, priceMatch[1]);
   }
 
   const historyMatch = path.match(
@@ -87,15 +68,21 @@ export async function handleRequest(request, env, ctx) {
   );
 
   if (historyMatch) {
-    if (method !== "GET") {
-      return methodNotAllowed("GET");
-    }
+    if (method !== "GET") return methodNotAllowed("GET");
 
     return handlePriceHistory(
       request,
       env,
       historyMatch[1]
     );
+  }
+
+  if (path === "/api/watchlist") {
+    if (!["GET", "POST", "DELETE"].includes(method)) {
+      return methodNotAllowed("GET, POST, DELETE");
+    }
+
+    return handleWatchlist(request, env);
   }
 
   if (path.startsWith("/api/")) {
