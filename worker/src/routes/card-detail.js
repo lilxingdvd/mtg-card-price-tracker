@@ -2,7 +2,8 @@
 import { supabaseFetch } from "../supabase.js";
 import { jsonResponse, errorResponse } from "../response.js";
 import {
-  requireUuid
+  requireUuid,
+  ValidationError
 } from "../middleware/validation.js";
 
 export async function handleCardDetail(request, env, cardId) {
@@ -24,10 +25,11 @@ export async function handleCardDetail(request, env, cardId) {
       `/cards?${params.toString()}`
     );
 
-    if (
-      !Array.isArray(result.data) ||
-      result.data.length === 0
-    ) {
+    if (!Array.isArray(result.data)) {
+      throw new Error("Unexpected card response");
+    }
+
+    if (result.data.length === 0) {
       return errorResponse(
         "CARD_NOT_FOUND",
         "Card was not found.",
@@ -41,7 +43,7 @@ export async function handleCardDetail(request, env, cardId) {
     });
 
   } catch (error) {
-    if (error.name === "ValidationError") {
+    if (error instanceof ValidationError) {
       return errorResponse(
         "VALIDATION_ERROR",
         error.message,
@@ -49,12 +51,15 @@ export async function handleCardDetail(request, env, cardId) {
       );
     }
 
-    console.error("Card detail failed:", error);
+    console.error("Card detail failed:", {
+      code: error?.code || "UNKNOWN",
+      status: error?.status || 500
+    });
 
     return errorResponse(
       "CARD_DETAIL_FAILED",
       "Could not retrieve card details.",
-      503
+      error?.status === 503 ? 503 : 502
     );
   }
 }
