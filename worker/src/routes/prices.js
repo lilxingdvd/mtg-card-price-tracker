@@ -49,12 +49,21 @@ export async function handlePrices(request, env, printingId) {
     }
 
     for (const item of result.data) {
+      const price =
+        typeof item.price === "number"
+          ? item.price
+          : typeof item.price === "string" &&
+            item.price.trim() !== ""
+            ? Number(item.price)
+            : NaN;
+
       if (
         item.printing_id !== id ||
         item.currency !== "USD" ||
-        !Number.isFinite(Number(item.price)) ||
-        Number(item.price) < 0 ||
-        !item.source
+        !Number.isFinite(price) ||
+        price < 0 ||
+        typeof item.source !== "string" ||
+        item.source.trim() === ""
       ) {
         throw new Error("Invalid price record");
       }
