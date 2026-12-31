@@ -1,7 +1,10 @@
 
 import { supabaseFetch } from "../supabase.js";
 import { jsonResponse, errorResponse } from "../response.js";
-import { requireUuid } from "../middleware/validation.js";
+import {
+  requireUuid,
+  ValidationError
+} from "../middleware/validation.js";
 
 export async function handlePrintingDetail(request, env, printingId) {
   try {
@@ -22,10 +25,11 @@ export async function handlePrintingDetail(request, env, printingId) {
       `/printings?${params.toString()}`
     );
 
-    if (
-      !Array.isArray(result.data) ||
-      result.data.length === 0
-    ) {
+    if (!Array.isArray(result.data)) {
+      throw new Error("Unexpected printing response");
+    }
+
+    if (result.data.length === 0) {
       return errorResponse(
         "PRINTING_NOT_FOUND",
         "Card printing was not found.",
@@ -39,7 +43,7 @@ export async function handlePrintingDetail(request, env, printingId) {
     });
 
   } catch (error) {
-    if (error.name === "ValidationError") {
+    if (error instanceof ValidationError) {
       return errorResponse(
         "VALIDATION_ERROR",
         error.message,
@@ -47,12 +51,15 @@ export async function handlePrintingDetail(request, env, printingId) {
       );
     }
 
-    console.error("Printing detail failed:", error);
+    console.error("Printing detail failed:", {
+      code: error?.code || "UNKNOWN",
+      status: error?.status || 500
+    });
 
     return errorResponse(
       "PRINTING_DETAIL_FAILED",
       "Could not retrieve printing details.",
-      503
+      error?.status === 503 ? 503 : 502
     );
   }
 }
