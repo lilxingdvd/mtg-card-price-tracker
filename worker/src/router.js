@@ -10,6 +10,9 @@ import { handleWatchlist } from "./routes/watchlist.js";
 import { handlePortfolio } from "./routes/portfolio.js";
 import { handleCatalogImport } from "./routes/catalog-import.js";
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export async function handleRequest(request, env, ctx) {
   const url = new URL(request.url);
   const path = normalizePath(url.pathname);
@@ -25,28 +28,55 @@ export async function handleRequest(request, env, ctx) {
     return handleCards(request, env);
   }
 
-  const cardMatch = path.match(/^\/api\/cards\/([^/]+)$/);
-  if (cardMatch) {
-    if (method !== "GET") return methodNotAllowed(["GET"]);
-    return handleCardDetail(request, env, decodePathParameter(cardMatch[1]));
-  }
+  const routes = [
+    {
+      pattern: /^\/api\/cards\/([^/]+)$/,
+      methods: ["GET"],
+      handler: handleCardDetail,
+      validate: true
+    },
+    {
+      pattern: /^\/api\/printings\/([^/]+)$/,
+      methods: ["GET"],
+      handler: handlePrintingDetail,
+      validate: true
+    },
+    {
+      pattern: /^\/api\/prices\/([^/]+)$/,
+      methods: ["GET"],
+      handler: handlePrices,
+      validate: true
+    },
+    {
+      pattern: /^\/api\/history\/([^/]+)$/,
+      methods: ["GET"],
+      handler: handlePriceHistory,
+      validate: true
+    }
+  ];
 
-  const printingMatch = path.match(/^\/api\/printings\/([^/]+)$/);
-  if (printingMatch) {
-    if (method !== "GET") return methodNotAllowed(["GET"]);
-    return handlePrintingDetail(request, env, decodePathParameter(printingMatch[1]));
-  }
+  for (const route of routes) {
+    const match = path.match(route.pattern);
 
-  const pricesMatch = path.match(/^\/api\/prices\/([^/]+)$/);
-  if (pricesMatch) {
-    if (method !== "GET") return methodNotAllowed(["GET"]);
-    return handlePrices(request, env, decodePathParameter(pricesMatch[1]));
-  }
+    if (!match) continue;
 
-  const historyMatch = path.match(/^\/api\/history\/([^/]+)$/);
-  if (historyMatch) {
-    if (method !== "GET") return methodNotAllowed(["GET"]);
-    return handlePriceHistory(request, env, decodePathParameter(historyMatch[1]));
+    if (!route.methods.includes(method)) {
+      return methodNotAllowed(route.methods);
+    }
+
+    let id;
+
+    try {
+      id = decodeURIComponent(match[1]);
+    } catch {
+      return invalidPath();
+    }
+
+    if (route.validate && !UUID_PATTERN.test(id)) {
+      return invalidPath();
+    }
+
+    return route.handler(request, env, id);
   }
 
   if (path === "/api/watchlist") {
@@ -84,12 +114,14 @@ function normalizePath(path) {
   return path;
 }
 
-function decodePathParameter(value) {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
+function invalidPath() {
+  return jsonResponse({
+    success: false,
+    error: {
+      code: "INVALID_PATH_PARAMETER",
+      message: "The requested resource identifier is invalid."
+    }
+  }, 400);
 }
 
 function methodNotAllowed(allowedMethods) {
