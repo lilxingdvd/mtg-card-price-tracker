@@ -1,5 +1,6 @@
 
 import { jsonResponse } from "./response.js";
+
 import { handleHealth } from "./routes/health.js";
 import { handleCards } from "./routes/cards.js";
 import { handleCardDetail } from "./routes/card-detail.js";
@@ -8,6 +9,7 @@ import { handlePrices } from "./routes/prices.js";
 import { handlePriceHistory } from "./routes/history.js";
 import { handleWatchlist } from "./routes/watchlist.js";
 import { handlePortfolio } from "./routes/portfolio.js";
+import { handleTransactions } from "./routes/transactions.js";
 import { handleCatalogImport } from "./routes/catalog-import.js";
 
 const UUID_PATTERN =
@@ -19,12 +21,18 @@ export async function handleRequest(request, env, ctx) {
   const method = request.method.toUpperCase();
 
   if (path === "/health") {
-    if (method !== "GET") return methodNotAllowed(["GET"]);
+    if (method !== "GET") {
+      return methodNotAllowed(["GET"]);
+    }
+
     return handleHealth(request, env);
   }
 
   if (path === "/api/cards") {
-    if (method !== "GET") return methodNotAllowed(["GET"]);
+    if (method !== "GET") {
+      return methodNotAllowed(["GET"]);
+    }
+
     return handleCards(request, env);
   }
 
@@ -83,6 +91,7 @@ export async function handleRequest(request, env, ctx) {
     if (!["GET", "POST", "DELETE"].includes(method)) {
       return methodNotAllowed(["GET", "POST", "DELETE"]);
     }
+
     return handleWatchlist(request, env);
   }
 
@@ -90,11 +99,23 @@ export async function handleRequest(request, env, ctx) {
     if (!["GET", "POST"].includes(method)) {
       return methodNotAllowed(["GET", "POST"]);
     }
+
     return handlePortfolio(request, env);
   }
 
+  if (path === "/api/transactions") {
+    if (!["GET", "POST"].includes(method)) {
+      return methodNotAllowed(["GET", "POST"]);
+    }
+
+    return handleTransactions(request, env);
+  }
+
   if (path === "/api/catalog/import") {
-    if (method !== "POST") return methodNotAllowed(["POST"]);
+    if (method !== "POST") {
+      return methodNotAllowed(["POST"]);
+    }
+
     return handleCatalogImport(request, env);
   }
 
@@ -111,6 +132,7 @@ function normalizePath(path) {
   if (path.length > 1 && path.endsWith("/")) {
     return path.replace(/\/+$/, "");
   }
+
   return path;
 }
 
