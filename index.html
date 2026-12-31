@@ -1,0 +1,1357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0b1020">
+<meta name="description" content="MTG Card Price Tracker - Magic the Gathering card market and portfolio tracker.">
+<title>MTG Market — Card Price Tracker</title>
+
+<style>
+:root {
+  --bg: #0b1020;
+  --panel: #141c2e;
+  --panel2: #1b263a;
+  --panel3: #202d43;
+  --gold: #d6ad55;
+  --gold2: #f0d18b;
+  --text: #f4f6fa;
+  --muted: #9aa8bc;
+  --green: #35c98a;
+  --red: #f06b72;
+  --border: rgba(255,255,255,.08);
+  --shadow: 0 14px 40px rgba(0,0,0,.22);
+  --radius: 16px;
+}
+
+* { box-sizing: border-box; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+button, input, select {
+  font: inherit;
+}
+
+button { cursor: pointer; }
+
+a { color: inherit; text-decoration: none; }
+
+.app {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 248px minmax(0,1fr);
+}
+
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  background: #0e1627;
+  border-right: 1px solid var(--border);
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  z-index: 20;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 8px 28px;
+}
+
+.brand-mark {
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  color: #17130a;
+  background: linear-gradient(135deg, #f0d18b, #b88632);
+  font-size: 20px;
+  font-weight: 900;
+}
+
+.brand-name {
+  font-weight: 800;
+  letter-spacing: .7px;
+  font-size: 15px;
+}
+
+.brand-sub {
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 1.7px;
+}
+
+.nav-label {
+  color: #68778e;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  padding: 13px 12px 8px;
+}
+
+.nav {
+  display: grid;
+  gap: 5px;
+}
+
+.nav button {
+  border: 0;
+  width: 100%;
+  color: #aab6c8;
+  background: transparent;
+  text-align: left;
+  padding: 11px 12px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  transition: .18s;
+}
+
+.nav button:hover {
+  background: rgba(255,255,255,.05);
+  color: white;
+}
+
+.nav button.active {
+  color: var(--gold2);
+  background: rgba(214,173,85,.12);
+  box-shadow: inset 3px 0 var(--gold);
+}
+
+.nav-icon {
+  width: 20px;
+  text-align: center;
+  font-size: 16px;
+}
+
+.sidebar-bottom {
+  margin-top: auto;
+  border-top: 1px solid var(--border);
+  padding: 16px 8px 0;
+}
+
+.status-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 10px rgba(53,201,138,.4);
+}
+
+.main {
+  min-width: 0;
+}
+
+.topbar {
+  height: 72px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 0 34px;
+  background: rgba(11,16,32,.88);
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  backdrop-filter: blur(14px);
+}
+
+.breadcrumb {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.public-pill {
+  border: 1px solid rgba(53,201,138,.25);
+  background: rgba(53,201,138,.08);
+  color: var(--green);
+  border-radius: 30px;
+  padding: 6px 10px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .8px;
+}
+
+.btn {
+  border: 1px solid var(--border);
+  background: var(--panel2);
+  color: var(--text);
+  padding: 9px 14px;
+  border-radius: 10px;
+  font-weight: 650;
+  transition: .18s;
+}
+
+.btn:hover {
+  border-color: rgba(214,173,85,.5);
+  transform: translateY(-1px);
+}
+
+.btn-gold {
+  color: #17130a;
+  background: linear-gradient(135deg, #f0d18b, #c99a42);
+  border: 0;
+  font-weight: 800;
+}
+
+.btn-gold:hover { filter: brightness(1.08); }
+
+.btn-small {
+  padding: 7px 11px;
+  font-size: 12px;
+}
+
+.content {
+  max-width: 1500px;
+  margin: 0 auto;
+  padding: 32px 34px 70px;
+}
+
+.page { display: none; }
+.page.active { display: block; }
+
+.page-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 25px;
+}
+
+.eyebrow {
+  color: var(--gold);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+
+h1 {
+  font-size: clamp(25px,3vw,34px);
+  margin: 5px 0 6px;
+  letter-spacing: -.8px;
+}
+
+h2 {
+  font-size: 17px;
+  margin: 0;
+}
+
+h3 {
+  font-size: 14px;
+  margin: 0;
+}
+
+.subtitle {
+  color: var(--muted);
+  margin: 0;
+  font-size: 13px;
+}
+
+.grid {
+  display: grid;
+  gap: 16px;
+}
+
+.grid-4 { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.grid-3 { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.grid-2 { grid-template-columns: repeat(2,minmax(0,1fr)); }
+
+.panel {
+  background: linear-gradient(145deg, var(--panel), #111a2b);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.stat-card {
+  padding: 19px;
+  min-height: 126px;
+}
+
+.stat-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.stat-icon {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: rgba(214,173,85,.1);
+  color: var(--gold);
+  font-size: 16px;
+}
+
+.stat-value {
+  font-size: 27px;
+  font-weight: 800;
+  letter-spacing: -.7px;
+  margin-top: 12px;
+}
+
+.stat-note {
+  color: var(--muted);
+  font-size: 11px;
+  margin-top: 3px;
+}
+
+.gold { color: var(--gold2); }
+.green { color: var(--green); }
+.red { color: var(--red); }
+.muted { color: var(--muted); }
+
+.section {
+  margin-top: 24px;
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 13px;
+}
+
+.section-head p {
+  color: var(--muted);
+  font-size: 11px;
+  margin: 4px 0 0;
+}
+
+.chart-panel {
+  padding: 20px;
+  min-height: 245px;
+}
+
+.chart-placeholder {
+  min-height: 155px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  border: 1px dashed rgba(255,255,255,.12);
+  border-radius: 12px;
+  color: var(--muted);
+  padding: 20px;
+  margin-top: 15px;
+}
+
+.chart-placeholder strong {
+  color: var(--text);
+  margin-bottom: 5px;
+}
+
+.search-box {
+  display: flex;
+  gap: 10px;
+  width: min(100%,620px);
+}
+
+.search-input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border);
+  background: #0e1728;
+  color: var(--text);
+  padding: 13px 15px;
+  border-radius: 11px;
+  outline: none;
+}
+
+.search-input:focus {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px rgba(214,173,85,.1);
+}
+
+.search-input::placeholder { color: #64738a; }
+
+.search-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin: 16px 0;
+}
+
+.select {
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  padding: 9px 12px;
+  border-radius: 9px;
+}
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(5,minmax(0,1fr));
+  gap: 16px;
+}
+
+.mtg-card {
+  min-width: 0;
+  overflow: hidden;
+  cursor: pointer;
+  transition: .2s;
+}
+
+.mtg-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(214,173,85,.45);
+}
+
+.card-image-wrap {
+  background: #202a3b;
+  aspect-ratio: 488 / 680;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.card-image-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.card-image-empty {
+  color: var(--muted);
+  text-align: center;
+  padding: 20px;
+  font-size: 12px;
+}
+
+.card-info { padding: 12px; }
+
+.card-name {
+  font-size: 13px;
+  font-weight: 750;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-set {
+  color: var(--muted);
+  font-size: 10px;
+  margin-top: 4px;
+}
+
+.card-price {
+  border-top: 1px solid var(--border);
+  margin-top: 10px;
+  padding-top: 9px;
+  display: flex;
+  justify-content: space-between;
+  gap: 5px;
+  font-size: 11px;
+}
+
+.price-pending {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+  border-radius: var(--radius);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 620px;
+}
+
+th {
+  color: #8493a9;
+  font-size: 10px;
+  letter-spacing: .8px;
+  text-transform: uppercase;
+  text-align: left;
+  background: #101a2c;
+  padding: 14px 16px;
+  white-space: nowrap;
+}
+
+td {
+  padding: 15px 16px;
+  border-top: 1px solid var(--border);
+  color: #dce3ed;
+  font-size: 12px;
+}
+
+.empty-state {
+  text-align: center;
+  padding: 42px 20px;
+  color: var(--muted);
+}
+
+.empty-icon {
+  font-size: 28px;
+  margin-bottom: 10px;
+  opacity: .8;
+}
+
+.empty-state strong {
+  color: var(--text);
+  display: block;
+  margin-bottom: 5px;
+}
+
+.notice {
+  display: flex;
+  gap: 11px;
+  align-items: flex-start;
+  border: 1px solid rgba(214,173,85,.2);
+  background: rgba(214,173,85,.06);
+  border-radius: 12px;
+  padding: 13px 15px;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 17px;
+}
+
+.notice-icon { color: var(--gold); }
+
+.detail-layout {
+  display: grid;
+  grid-template-columns: minmax(220px,320px) minmax(0,1fr);
+  gap: 25px;
+}
+
+.detail-image {
+  width: 100%;
+  max-width: 320px;
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+
+.detail-data { padding: 22px; }
+
+.detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.tag {
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  border-radius: 20px;
+  padding: 5px 9px;
+  font-size: 10px;
+}
+
+.detail-row {
+  padding: 13px 0;
+  border-top: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.detail-row span:first-child { color: var(--muted); }
+
+.mobile-menu { display: none; }
+
+.toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 100;
+  background: #26344a;
+  border: 1px solid var(--border);
+  color: white;
+  padding: 12px 16px;
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  display: none;
+  max-width: min(360px,calc(100vw - 40px));
+}
+
+.loading {
+  padding: 30px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.footer {
+  border-top: 1px solid var(--border);
+  margin-top: 45px;
+  padding-top: 20px;
+  display: flex;
+  justify-content: space-between;
+  gap: 15px;
+  color: #74839a;
+  font-size: 10px;
+}
+
+@media(max-width:1150px) {
+  .grid-4 { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .card-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
+
+@media(max-width:850px) {
+  .app { grid-template-columns: 1fr; }
+  .sidebar {
+    position: fixed;
+    left: -270px;
+    width: 250px;
+    transition: left .2s;
+    box-shadow: var(--shadow);
+  }
+  .sidebar.open { left: 0; }
+  .mobile-menu { display: inline-flex; }
+  .topbar { padding: 0 18px; }
+  .content { padding: 25px 18px 55px; }
+  .card-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+
+@media(max-width:600px) {
+  .topbar { height: 62px; }
+  .content { padding: 22px 13px 45px; }
+  .page-heading { flex-direction: column; }
+  .grid-4, .grid-3, .grid-2 { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .card-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 11px; }
+  .stat-card { padding: 14px; min-height: 112px; }
+  .stat-value { font-size: 22px; }
+  .detail-layout { grid-template-columns: 1fr; }
+  .detail-image { max-width: 230px; }
+  .search-box { flex-direction: column; }
+  .search-box .btn { width: 100%; }
+  .public-pill { display: none; }
+  .footer { flex-direction: column; }
+}
+</style>
+</head>
+
+<body>
+<div class="app">
+
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-mark">M</div>
+      <div>
+        <div class="brand-name">MTG MARKET</div>
+        <div class="brand-sub">CARD PRICE TRACKER</div>
+      </div>
+    </div>
+
+    <div class="nav-label">MARKET</div>
+    <nav class="nav">
+      <button class="active" data-page="dashboard">
+        <span class="nav-icon">⌂</span> Dashboard
+      </button>
+      <button data-page="search">
+        <span class="nav-icon">⌕</span> Card Search
+      </button>
+      <button data-page="history">
+        <span class="nav-icon">◷</span> Price History
+      </button>
+      <button data-page="watchlist">
+        <span class="nav-icon">☆</span> Watchlist
+      </button>
+    </nav>
+
+    <div class="nav-label">MY ACCOUNT</div>
+    <nav class="nav">
+      <button data-page="portfolio">
+        <span class="nav-icon">▣</span> Portfolio
+      </button>
+      <button data-page="transactions">
+        <span class="nav-icon">⇄</span> Transactions
+      </button>
+      <button data-page="settings">
+        <span class="nav-icon">⚙</span> Account Settings
+      </button>
+    </nav>
+
+    <div class="nav-label">MANAGEMENT</div>
+    <nav class="nav">
+      <button data-page="admin">
+        <span class="nav-icon">◆</span> Admin
+      </button>
+    </nav>
+
+    <div class="sidebar-bottom">
+      <div class="status-line">
+        <span class="status-dot"></span>
+        Public market interface
+      </div>
+      <div class="status-line" style="margin-top:8px">
+        <span>Currency: USD ($)</span>
+      </div>
+      <div class="status-line" style="margin-top:8px">
+        <span>Frontend v1.0</span>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div style="display:flex;align-items:center;gap:12px">
+        <button class="btn mobile-menu" id="menuBtn" aria-label="Open menu">☰</button>
+        <div class="breadcrumb" id="breadcrumb">Market / Dashboard</div>
+      </div>
+      <div class="top-actions">
+        <span class="public-pill">● PUBLIC ACCESS</span>
+        <button class="btn btn-small" id="loginBtn">Login / Register</button>
+      </div>
+    </header>
+
+    <div class="content">
+
+      <!-- DASHBOARD -->
+      <section class="page active" id="page-dashboard">
+        <div class="page-heading">
+          <div>
+            <div class="eyebrow">Market overview</div>
+            <h1>Welcome to MTG Market</h1>
+            <p class="subtitle">Track Magic: The Gathering card prices and your collection.</p>
+          </div>
+          <button class="btn btn-gold" data-go="search">⌕ Explore Cards</button>
+        </div>
+
+        <div class="grid grid-4">
+          <div class="panel stat-card">
+            <div class="stat-top">
+              Cards Tracked
+              <span class="stat-icon">▤</span>
+            </div>
+            <div class="stat-value">—</div>
+            <div class="stat-note">Catalog statistics pending</div>
+          </div>
+          <div class="panel stat-card">
+            <div class="stat-top">
+              Market Value
+              <span class="stat-icon">$</span>
+            </div>
+            <div class="stat-value gold">—</div>
+            <div class="stat-note">Waiting for verified price data</div>
+          </div>
+          <div class="panel stat-card">
+            <div class="stat-top">
+              Top Gainers
+              <span class="stat-icon">↗</span>
+            </div>
+            <div class="stat-value green">—</div>
+            <div class="stat-note">No verified movement yet</div>
+          </div>
+          <div class="panel stat-card">
+            <div class="stat-top">
+              Top Losers
+              <span class="stat-icon">↘</span>
+            </div>
+            <div class="stat-value red">—</div>
+            <div class="stat-note">No verified movement yet</div>
+          </div>
+        </div>
+
+        <div class="section grid grid-2">
+          <div class="panel chart-panel">
+            <div class="section-head">
+              <div>
+                <h2>Market Trend</h2>
+                <p>Historical market index</p>
+              </div>
+              <span class="tag">USD</span>
+            </div>
+            <div class="chart-placeholder">
+              <strong>Price history is not connected yet</strong>
+              <span>Verified price snapshots will appear here after backend setup.</span>
+            </div>
+          </div>
+
+          <div class="panel chart-panel">
+            <div class="section-head">
+              <div>
+                <h2>Market Data Status</h2>
+                <p>Data source monitoring</p>
+              </div>
+              <span class="tag">INITIAL SETUP</span>
+            </div>
+            <div style="padding-top:14px">
+              <div class="detail-row">
+                <span>Card Catalog</span>
+                <strong class="green">Scryfall API available</strong>
+              </div>
+              <div class="detail-row">
+                <span>Card Kingdom Prices</span>
+                <strong class="muted">Pending integration</strong>
+              </div>
+              <div class="detail-row">
+                <span>Last Price Sync</span>
+                <strong class="muted">Not available</strong>
+              </div>
+              <div class="detail-row">
+                <span>Currency</span>
+                <strong class="gold">USD ($)</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="section-head">
+            <div>
+              <h2>Trending Cards</h2>
+              <p>Search the catalog to explore cards.</p>
+            </div>
+            <button class="btn btn-small" data-go="search">View catalog →</button>
+          </div>
+          <div class="panel empty-state">
+            <div class="empty-icon">✧</div>
+            <strong>Market rankings are not available yet</strong>
+            <span>Rankings will appear when verified price data is connected.</span>
+          </div>
+        </div>
+
+        <div class="notice">
+          <span class="notice-icon">ⓘ</span>
+          <span>Market prices are intentionally blank until a verified price source is connected. Card catalog information and market prices are separate data sources.</span>
+        </div>
+      </section>
+
+      <!-- SEARCH -->
+      <section class="page" id="page-search">
+        <div class="page-heading">
+          <div>
+            <div class="eyebrow">Explore the catalog</div>
+            <h1>Card Search</h1>
+            <p class="subtitle">Search Magic cards using the Scryfall catalog.</p>
+          </div>
+        </div>
+
+        <div class="panel" style="padding:20px">
+          <form class="search-box" id="searchForm">
+            <input class="search-input" id="searchInput"
+              placeholder="Search card name, e.g. Black Lotus..."
+              autocomplete="off">
+            <button class="btn btn-gold" type="submit">Search Cards</button>
+          </form>
+
+          <div class="search-tools">
+            <select class="select" id="sortSelect">
+              <option value="name">Sort: Name</option>
+              <option value="released">Sort: Release date</option>
+              <option value="usd">Sort: USD price (catalog)</option>
+            </select>
+            <span class="tag">Catalog: Scryfall</span>
+            <span class="tag">Market currency: USD</span>
+          </div>
+        </div>
+
+        <div class="section-head" style="margin-top:24px">
+          <div>
+            <h2 id="searchTitle">Search Results</h2>
+            <p id="searchCount">Enter a card name to search.</p>
+          </div>
+        </div>
+
+        <div id="searchResults" class="card-grid">
+          <div class="panel empty-state" style="grid-column:1/-1">
+            <div class="empty-icon">⌕</div>
+            <strong>Find your next card</strong>
+            <span>Search by card name to explore the Scryfall catalog.</span>
+          </div>
+        </div>
+
+        <div class="notice">
+          <span class="notice-icon">ⓘ</span>
+          <span>Scryfall catalog prices, when supplied, are not Card Kingdom prices. The dedicated CK market price field will be added after the price source and usage terms are validated.</span>
+        </div>
+      </section>
+
+      <!-- CARD DETAIL -->
+      <section class="page" id="page-detail">
+        <div class="page-heading">
+          <div>
+            <div class="eyebrow">Card information</div>
+            <h1 id="detailTitle">Card Detail</h1>
+            <p class="subtitle">Printing-specific catalog information.</p>
+          </div>
+          <button class="btn" data-go="search">← Back to Search</button>
+        </div>
+        <div id="detailContent" class="panel empty-state">
+          Select a card from Search.
+        </div>
+      </section>
+
+      <!-- HISTORY -->
+      <section class="page" id="page-history">
+        <div class="page-heading">
+          <div>
+            <div class="eyebrow">Market analytics</div>
+            <h1>Price History</h1>
+            <p class="subtitle">Review historical price movement by printing.</p>
+          </div>
+        </div>
+        <div class="panel" style="padding:20px">
+          <h2>Historical Price Chart</h2>
+          <p class="subtitle" style="margin-top:5px">Select a card after the market price service is connected.</p>
+          <div class="search-tools">
+            <button class="btn btn-small">1D</button>
+            <button class="btn btn-small">7D</button>
+            <button class="btn btn-small">30D</button>
+            <button class="btn btn-small">90D</button>
+            <button class="btn btn-small">1Y</button>
+            <button class="btn btn-small">ALL</button>
+          </div>
+          <div class="chart-placeholder">
+            <strong>No historical prices yet</strong>
+            <span>Price snapshots will populate this chart after backend integration.</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- WATCHLIST -->
+      <section class="page" id="page-watchlist">
+        <div class="page-heading">
+          <div>
+            <div class="eyebrow">Your collection radar</div>
+            <h1>Watchlist</h1>
+            <p class="subtitle">Keep track of cards you are interested in.</p>
+          </div>
+          <button class="btn btn-gold" id="watchLoginBtn">Login to Use</button>
+        </div>
+        <div class="panel empty-state">
+          <div class="empty-icon">☆</div>
+          <strong>Your watchlist starts here</strong>
+          <span>Sign in to save cards and access your personal watchlist.</span>
+        </div>
+      </section>
+
+      <!-- PORTFOLIO -->
+      <section class="page" id="page-portfolio">
+        <div class="page-heading">
+          <div>
+            <div class="eyebrow">Private member area</div>
+            <h1>Portfolio</h1>
+            <p class="subtitle">Track your MTG collection value and performance.</p>
+          </div>
+          <span class="tag">PRIVATE · USD</span>
+        </div>
+        <div class="panel empty-state">
+          <div class="empty-icon">▣</div>
+          <strong>Member authentication required</strong>
+          <span>Your portfolio will be private to your account. Please sign in after authentication is connected.</span>
+          <button class="btn btn-gold" style="margin-top:16px" id="portfolioLoginBtn">Login / Register</button>
+        </div>
+      </section>
+
+      <!-- TRANSACTIONS -->
+      <section class="page" id="page-transactions">
+        <div class="page-heading">
+          <div>
+            <div class="eyebrow">Portfolio ledger</div>
+            <h1>Transactions</h1>
+            <p class="subtitle">Review purchase and sale history.</p>
+          </div>
+        </div>
+        <div class="panel empty-state">
+          <div class="empty-icon">⇄</div>
+          <strong>No transaction records</strong>
+          <span>Transaction history will be available after member and portfolio services are connected.</span>
+        </div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section class="page" id="page-settings">
+        <div class="page-heading">
+          <div>
+            <div class="eyebrow">Personal preferences</div>
+            <h1>Account Settings</h1>
+            <p class="subtitle">Manage your account and preferences.</p>
+          </div>
+        </div>
+        <div class="panel" style="padding:20px">
+          <div class="detail-row">
+            <span>Currency</span>
+            <strong class="gold">USD ($) — Primary</strong>
+          </div>
+          <div class="detail-row">
+            <span>Theme</span>
+            <strong>Premium Dark</strong>
+          </div>
+          <div class="detail-row">
+            <span>Account authentication</span>
+            <strong class="muted">Not connected yet</strong>
+          </div>
+          <div class="detail-row">
+            <span>Privacy</span>
+            <strong>Private portfolio planned</strong>
+          </div>
+        </div>
+      </section>
+
+      <!-- ADMIN -->
+      <section class="page" id="page-admin">
+        <div class="page-heading">
+          <div>
+            <div class="eyebrow">System management</div>
+            <h1>Admin Center</h1>
+            <p class="subtitle">Data quality, card mapping and synchronization.</p>
+          </div>
+          <span class="tag">ADMIN ACCESS REQUIRED</span>
+        </div>
+        <div class="panel empty-state">
+          <div class="empty-icon">◆</div>
+          <strong>Restricted management area</strong>
+          <span>Admin tools will only be enabled after secure server-side role verification.</span>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <span>© <span id="year"></span> MTG Card Price Tracker</span>
+        <span>Premium Dark · USD · Public Market</span>
+        <span>Catalog powered by Scryfall</span>
+      </footer>
+
+    </div>
+  </main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+"use strict";
+
+const state = {
+  page: "dashboard",
+  cards: [],
+  selectedCard: null,
+  searchQuery: "",
+  searchPage: 1
+};
+
+const pageNames = {
+  dashboard: "Dashboard",
+  search: "Card Search",
+  detail: "Card Detail",
+  history: "Price History",
+  watchlist: "Watchlist",
+  portfolio: "Portfolio",
+  transactions: "Transactions",
+  settings: "Account Settings",
+  admin: "Admin"
+};
+
+const $ = (selector) => document.querySelector(selector);
+
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#039;"
+  })[char]);
+}
+
+function toast(message) {
+  const el = $("#toast");
+  el.textContent = message;
+  el.style.display = "block";
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => {
+    el.style.display = "none";
+  }, 3200);
+}
+
+function navigate(page) {
+  if (!pageNames[page]) return;
+
+  state.page = page;
+
+  document.querySelectorAll(".page").forEach(el => {
+    el.classList.toggle("active", el.id === "page-" + page);
+  });
+
+  document.querySelectorAll(".nav button").forEach(button => {
+    button.classList.toggle("active", button.dataset.page === page);
+  });
+
+  $("#breadcrumb").textContent = "Market / " + pageNames[page];
+  $("#sidebar").classList.remove("open");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+document.querySelectorAll("[data-page]").forEach(button => {
+  button.addEventListener("click", () => navigate(button.dataset.page));
+});
+
+document.querySelectorAll("[data-go]").forEach(button => {
+  button.addEventListener("click", () => navigate(button.dataset.go));
+});
+
+$("#menuBtn").addEventListener("click", () => {
+  $("#sidebar").classList.toggle("open");
+});
+
+function showLoginNotice() {
+  toast("Member login will be enabled in the authentication integration stage.");
+}
+
+$("#loginBtn").addEventListener("click", showLoginNotice);
+$("#watchLoginBtn").addEventListener("click", showLoginNotice);
+$("#portfolioLoginBtn").addEventListener("click", showLoginNotice);
+
+$("#year").textContent = new Date().getFullYear();
+
+function getCardImage(card) {
+  return card.image_uris?.normal ||
+    card.card_faces?.[0]?.image_uris?.normal ||
+    "";
+}
+
+function getCardSetName(card) {
+  return card.set_name || card.set || "Unknown set";
+}
+
+function renderCards(cards) {
+  const container = $("#searchResults");
+
+  if (!cards.length) {
+    container.innerHTML = `
+      <div class="panel empty-state" style="grid-column:1/-1">
+        <div class="empty-icon">⌕</div>
+        <strong>No matching cards found</strong>
+        <span>Try another card name or search term.</span>
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = cards.map((card, index) => {
+    const image = getCardImage(card);
+    const name = escapeHTML(card.name);
+    const setName = escapeHTML(getCardSetName(card));
+    const imageMarkup = image
+      ? `<img src="${escapeHTML(image)}" alt="${name}" loading="lazy">`
+      : `<div class="card-image-empty">Image unavailable</div>`;
+
+    return `
+      <article class="panel mtg-card" data-card-index="${index}" tabindex="0" role="button" aria-label="View ${name}">
+        <div class="card-image-wrap">${imageMarkup}</div>
+        <div class="card-info">
+          <div class="card-name" title="${name}">${name}</div>
+          <div class="card-set">${setName}</div>
+          <div class="card-price">
+            <span class="muted">CK Market</span>
+            <span class="price-pending">Not connected</span>
+          </div>
+        </div>
+      </article>`;
+  }).join("");
+
+  container.querySelectorAll("[data-card-index]").forEach(element => {
+    const open = () => {
+      const card = cards[Number(element.dataset.cardIndex)];
+      if (card) showCardDetail(card);
+    };
+
+    element.addEventListener("click", open);
+    element.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        open();
+      }
+    });
+  });
+}
+
+async function searchCards(query) {
+  const cleanQuery = query.trim();
+
+  if (!cleanQuery) {
+    toast("Enter a card name to search.");
+    return;
+  }
+
+  state.searchQuery = cleanQuery;
+  $("#searchTitle").textContent = "Search Results";
+  $("#searchCount").textContent = "Searching Scryfall...";
+  $("#searchResults").innerHTML =
+    `<div class="panel loading" style="grid-column:1/-1">Loading card catalog...</div>`;
+
+  const params = new URLSearchParams({
+    q: cleanQuery,
+    unique: "prints",
+    page: "1",
+    order: $("#sortSelect").value === "usd" ? "usd" :
+           $("#sortSelect").value === "released" ? "released" : "name",
+    dir: "auto"
+  });
+
+  try {
+    const response = await fetch(
+      "https://api.scryfall.com/cards/search?" + params.toString(),
+      { headers: { "Accept": "application/json" } }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      if (response.status === 404) {
+        state.cards = [];
+        $("#searchCount").textContent = "No results found.";
+        renderCards([]);
+        return;
+      }
+      throw new Error(data.details || "Scryfall request failed.");
+    }
+
+    state.cards = data.data || [];
+    $("#searchCount").textContent =
+      `${state.cards.length} results on this page. Catalog results from Scryfall.`;
+
+    renderCards(state.cards);
+
+  } catch (error) {
+    $("#searchCount").textContent = "Search could not be completed.";
+    $("#searchResults").innerHTML = `
+      <div class="panel empty-state" style="grid-column:1/-1">
+        <div class="empty-icon">!</div>
+        <strong>Unable to load card catalog</strong>
+        <span>${escapeHTML(error.message)}</span>
+        <span style="display:block;margin-top:8px">Please try again later.</span>
+      </div>`;
+  }
+}
+
+$("#searchForm").addEventListener("submit", event => {
+  event.preventDefault();
+  searchCards($("#searchInput").value);
+});
+
+$("#sortSelect").addEventListener("change", () => {
+  if (state.searchQuery) searchCards(state.searchQuery);
+});
+
+function showCardDetail(card) {
+  state.selectedCard = card;
+
+  const image = getCardImage(card);
+  const name = escapeHTML(card.name);
+  const setName = escapeHTML(getCardSetName(card));
+  const type = escapeHTML(card.type_line || "Unknown");
+  const rarity = escapeHTML(card.rarity || "Unknown");
+  const collector = escapeHTML(card.collector_number || "—");
+  const artist = escapeHTML(card.artist || "—");
+  const released = escapeHTML(card.released_at || "—");
+  const mana = escapeHTML(card.mana_cost || "—");
+  const oracle = escapeHTML(card.oracle_text || "No rules text available.");
+  const prices = card.prices || {};
+
+  const imageMarkup = image
+    ? `<img class="detail-image" src="${escapeHTML(image)}" alt="${name}">`
+    : `<div class="panel empty-state">Image unavailable</div>`;
+
+  const catalogPrice = prices.usd
+    ? "$" + escapeHTML(prices.usd)
+    : "Not supplied";
+
+  const foilCatalogPrice = prices.usd_foil
+    ? "$" + escapeHTML(prices.usd_foil)
+    : "Not supplied";
+
+  $("#detailTitle").textContent = card.name;
+
+  $("#detailContent").innerHTML = `
+    <div class="detail-layout" style="padding:22px">
+      <div>${imageMarkup}</div>
+      <div class="detail-data">
+        <div class="eyebrow">Scryfall printing record</div>
+        <h2 style="font-size:25px;margin-top:7px">${name}</h2>
+        <div class="detail-meta">
+          <span class="tag">${setName}</span>
+          <span class="tag">${rarity}</span>
+          <span class="tag">${type}</span>
+        </div>
+
+        <div class="detail-row">
+          <span>Collector Number</span><strong>${collector}</strong>
+        </div>
+        <div class="detail-row">
+          <span>Release Date</span><strong>${released}</strong>
+        </div>
+        <div class="detail-row">
+          <span>Artist</span><strong>${artist}</strong>
+        </div>
+        <div class="detail-row">
+          <span>Mana Cost</span><strong>${mana}</strong>
+        </div>
+        <div class="detail-row">
+          <span>Scryfall USD (Normal)</span><strong>${catalogPrice}</strong>
+        </div>
+        <div class="detail-row">
+          <span>Scryfall USD (Foil)</span><strong>${foilCatalogPrice}</strong>
+        </div>
+        <div class="detail-row">
+          <span>Card Kingdom Price</span><strong class="muted">Not connected</strong>
+        </div>
+
+        <div style="margin-top:20px">
+          <h3>Oracle Text</h3>
+          <p class="subtitle" style="white-space:pre-line;margin-top:8px">${oracle}</p>
+        </div>
+
+        <div class="notice">
+          <span class="notice-icon">ⓘ</span>
+          <span>Scryfall prices are catalog reference data. They are not represented as Card Kingdom prices.</span>
+        </div>
+
+        <div style="margin-top:16px;display:flex;gap:9px;flex-wrap:wrap">
+          <button class="btn" id="detailBack">← Back to Search</button>
+          <button class="btn btn-gold" id="detailWatch">☆ Add to Watchlist</button>
+        </div>
+      </div>
+    </div>`;
+
+  $("#detailBack").addEventListener("click", () => navigate("search"));
+  $("#detailWatch").addEventListener("click", showLoginNotice);
+
+  navigate("detail");
+}
+
+</script>
+</body>
+</html>
