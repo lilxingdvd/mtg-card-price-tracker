@@ -1,16 +1,27 @@
 
-import { requireAuth } from "../middleware/auth.js";
+import {
+  requireAuth,
+  getBearerToken
+} from "../middleware/auth.js";
+
 import { requireUuid } from "../middleware/validation.js";
 import { getConfig } from "../config.js";
 import { jsonResponse, errorResponse } from "../response.js";
 
 const MAX_BODY_SIZE = 2048;
+const MAX_SCRYFALL_RESPONSE = 1024 * 1024;
+const MAX_RPC_RESPONSE = 64 * 1024;
+const REQUEST_TIMEOUT = 10000;
 
 export async function handleCatalogImport(request, env) {
   try {
     const user = await requireAuth(request, env);
+    const accessToken = getBearerToken(request);
 
-    if (!env.CATALOG_IMPORT_SECRET) {
+    if (
+      typeof env.CATALOG_IMPORT_SECRET !== "string" ||
+      env.CATALOG_IMPORT_SECRET.length !== 64
+    ) {
       return errorResponse(
         "IMPORT_NOT_CONFIGURED",
         "Catalog import is not configured.",
@@ -18,19 +29,7 @@ export async function handleCatalogImport(request, env) {
       );
     }
 
-    const contentLength = Number(
-      request.headers.get("Content-Length") || 0
-    );
-
-    if (contentLength > MAX_BODY_SIZE) {
-      return errorResponse("PAYLOAD_TOO_LARGE", "Request body is too large.", 413);
-    }
-
-    const rawBody = await request.text();
-
-    if (new TextEncoder().encode(rawBody).length > MAX_BODY_SIZE) {
-      return errorResponse("PAYLOAD_TOO_LARGE", "Request body is too large.", 413);
-    }
+    const rawBody = await readLimitedRequest(request, MAX_BODY_SIZE);
 
     let body;
 
@@ -54,28 +53,29 @@ export async function handleCatalogImport(request, env) {
       );
     }
 
-    let printingId;
+    const printingId = requireUuid(body.printing_id, "printing_id");
+
+    // Retrieve authoritative data from Scryfall.
+    let scryfallResponse;
 
     try {
-      printingId = requireUuid(body.printing_id, "printing_id");
-    } catch (error) {
+      scryfallResponse = await fetch(
+        `https://api.scryfall.com/cards/${encodeURIComponent(printingId)}`,
+        {
+          headers: {
+            "Accept": "application/json",
+            "User-Agent": "MTG-Card-Price-Tracker/1.0"
+          },
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT)
+        }
+      );
+    } catch {
       return errorResponse(
-        error.code || "INVALID_PRINTING_ID",
-        error.message,
-        400
+        "SCRYFALL_UNAVAILABLE",
+        "Could not connect to Scryfall.",
+        502
       );
     }
-
-    // Fetch authoritative card data directly from Scryfall.
-    const scryfallResponse = await fetch(
-      `https://api.scryfall.com/cards/${encodeURIComponent(printingId)}`,
-      {
-        headers: {
-          "Accept": "application/json",
-          "User-Agent": "MTG-Card-Price-Tracker/1.0"
-        }
-      }
-    );
 
     if (scryfallResponse.status === 404) {
       return errorResponse(
@@ -101,15 +101,37 @@ export async function handleCatalogImport(request, env) {
       );
     }
 
-    const card = await scryfallResponse.json();
+    let card;
+
+    try {
+      const rawCard = await readLimitedResponse(
+        scryfallResponse,
+        MAX_SCRYFALL_RESPONSE
+      );
+
+      card = JSON.parse(rawCard);
+    } catch {
+      return errorResponse(
+        "INVALID_SCRYFALL_RESPONSE",
+        "Scryfall returned invalid or oversized data.",
+        502
+      );
+    }
 
     if (
-      card.id?.toLowerCase() !== printingId.toLowerCase() ||
+      !card ||
+      typeof card !== "object" ||
+      Array.isArray(card) ||
+      typeof card.id !== "string" ||
+      card.id.toLowerCase() !== printingId.toLowerCase() ||
       card.lang !== "en" ||
-      !card.oracle_id ||
-      !card.set ||
-      !card.set_name ||
-      !card.name
+      typeof card.oracle_id !== "string" ||
+      typeof card.set !== "string" ||
+      typeof card.set_name !== "string" ||
+      typeof card.name !== "string" ||
+      !Array.isArray(card.colors) ||
+      !Array.isArray(card.color_identity) ||
+      !Array.isArray(card.finishes)
     ) {
       return errorResponse(
         "UNSUPPORTED_PRINTING",
@@ -137,10 +159,8 @@ export async function handleCatalogImport(request, env) {
       cmc: card.cmc ?? null,
       type_line: card.type_line || null,
       oracle_text: card.oracle_text || null,
-      colors: Array.isArray(card.colors) ? card.colors : [],
-      color_identity: Array.isArray(card.color_identity)
-        ? card.color_identity
-        : [],
+      colors: card.colors,
+      color_identity: card.color_identity,
       image_uri: imageUri
     };
 
@@ -149,45 +169,73 @@ export async function handleCatalogImport(request, env) {
       set_code: card.set,
       collector_number: card.collector_number || null,
       rarity: card.rarity || null,
-      finishes: Array.isArray(card.finishes) ? card.finishes : [],
+      finishes: card.finishes,
       language: card.lang,
       image_uri: imageUri
     };
 
     const config = getConfig(env);
 
-    const rpcResponse = await fetch(
-      `${config.supabaseUrl}/rest/v1/rpc/import_scryfall_printing`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "apikey": config.supabasePublishableKey,
-          "Authorization": `Bearer ${getToken(request)}`
-        },
-        body: JSON.stringify({
-          p_import_secret: env.CATALOG_IMPORT_SECRET,
-          p_set: setData,
-          p_card: cardData,
-          p_printing: printingData
-        })
-      }
-    );
+    let rpcResponse;
+
+    try {
+      rpcResponse = await fetch(
+        `${config.supabaseUrl}/rest/v1/rpc/import_scryfall_printing`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "apikey": config.supabasePublishableKey,
+            "Authorization": `Bearer ${accessToken}`
+          },
+          body: JSON.stringify({
+            p_import_secret: env.CATALOG_IMPORT_SECRET,
+            p_set: setData,
+            p_card: cardData,
+            p_printing: printingData
+          }),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT)
+        }
+      );
+    } catch {
+      return errorResponse(
+        "DATABASE_UNAVAILABLE",
+        "Could not connect to the catalog database.",
+        502
+      );
+    }
 
     if (!rpcResponse.ok) {
-      console.error(
-        "Catalog RPC rejected import. Status:",
-        rpcResponse.status
-      );
+      console.error("Catalog RPC rejected import:", {
+        status: rpcResponse.status
+      });
 
       return errorResponse(
         "CATALOG_IMPORT_FAILED",
         "Database rejected the catalog import.",
-        rpcResponse.status === 400 ? 400 : 502
+        rpcResponse.status === 401 || rpcResponse.status === 403
+          ? rpcResponse.status
+          : 502
       );
     }
 
-    const result = await rpcResponse.json();
+    let result;
+
+    try {
+      const rawResult = await readLimitedResponse(
+        rpcResponse,
+        MAX_RPC_RESPONSE
+      );
+
+      result = JSON.parse(rawResult);
+    } catch {
+      return errorResponse(
+        "INVALID_DATABASE_RESPONSE",
+        "Database returned an invalid response.",
+        502
+      );
+    }
 
     return jsonResponse({
       success: true,
@@ -207,23 +255,93 @@ export async function handleCatalogImport(request, env) {
       );
     }
 
-    console.error("Catalog import failed:", error);
+    console.error("Catalog import failed:", {
+      code: error?.code || "UNKNOWN",
+      status: error?.status || 500
+    });
 
     return errorResponse(
       "CATALOG_IMPORT_ERROR",
       "Could not import the Scryfall printing.",
-      500
+      error?.status === 503 ? 503 : 502
     );
   }
 }
 
-function getToken(request) {
-  const authorization = request.headers.get("Authorization");
-  const match = authorization?.match(/^Bearer\s+(\S+)$/i);
+async function readLimitedRequest(request, maxBytes) {
+  const contentLength = request.headers.get("Content-Length");
 
-  if (!match) {
-    throw new Error("Missing access token.");
+  if (contentLength !== null) {
+    if (!/^\d+$/.test(contentLength)) {
+      throw new RequestSizeError();
+    }
+
+    if (Number(contentLength) > maxBytes) {
+      throw new RequestSizeError();
+    }
   }
 
-  return match[1];
+  const contentType = request.headers.get("Content-Type") || "";
+
+  if (!/^application\/json(?:\s*;|$)/i.test(contentType)) {
+    throw new RequestTypeError();
+  }
+
+  return readLimitedStream(request.body, maxBytes);
+}
+
+async function readLimitedResponse(response, maxBytes) {
+  return readLimitedStream(response.body, maxBytes);
+}
+
+async function readLimitedStream(stream, maxBytes) {
+  if (!stream) {
+    throw new Error("Empty response body");
+  }
+
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let total = 0;
+  let output = "";
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+
+      if (done) break;
+
+      total += value.byteLength;
+
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error("Response too large");
+      }
+
+      output += decoder.decode(value, { stream: true });
+    }
+
+    output += decoder.decode();
+    return output;
+
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+class RequestSizeError extends Error {
+  constructor() {
+    super("Request body too large.");
+    this.name = "ValidationError";
+    this.code = "PAYLOAD_TOO_LARGE";
+    this.status = 413;
+  }
+}
+
+class RequestTypeError extends Error {
+  constructor() {
+    super("Content-Type must be application/json.");
+    this.name = "ValidationError";
+    this.code = "UNSUPPORTED_MEDIA_TYPE";
+    this.status = 415;
+  }
 }
