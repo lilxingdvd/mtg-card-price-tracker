@@ -2,50 +2,50 @@
 import { errorResponse } from "../response.js";
 
 export function handleError(error) {
-  // Validation errors
   if (error?.name === "ValidationError") {
     return errorResponse(
-      error.code || "VALIDATION_ERROR",
+      "VALIDATION_ERROR",
       error.message,
       error.status || 400
     );
   }
 
-  // Authentication errors
   if (error?.name === "AuthError") {
     return errorResponse(
-      error.code || "AUTHENTICATION_REQUIRED",
+      error.status === 503
+        ? "AUTH_SERVICE_UNAVAILABLE"
+        : "AUTHENTICATION_REQUIRED",
       error.message,
       error.status || 401
     );
   }
 
-  // Other controlled errors
   if (
     Number.isInteger(error?.status) &&
     error.status >= 400 &&
     error.status <= 599
   ) {
-    const safeMessages = {
-      400: "The request contains invalid data.",
-      401: "Authentication is required.",
-      403: "You do not have permission to perform this action.",
-      404: "The requested resource was not found.",
-      405: "The requested method is not allowed.",
-      413: "The request body is too large.",
-      415: "Unsupported content type.",
-      429: "Too many requests. Please try again later.",
-      503: "A required service is temporarily unavailable."
+    const safeErrors = {
+      400: ["BAD_REQUEST", "The request contains invalid data."],
+      401: ["UNAUTHORIZED", "Authentication is required."],
+      403: ["FORBIDDEN", "You do not have permission to perform this action."],
+      404: ["NOT_FOUND", "The requested resource was not found."],
+      405: ["METHOD_NOT_ALLOWED", "The requested method is not allowed."],
+      413: ["PAYLOAD_TOO_LARGE", "The request body is too large."],
+      415: ["UNSUPPORTED_MEDIA_TYPE", "Unsupported content type."],
+      429: ["RATE_LIMITED", "Too many requests. Please try again later."],
+      502: ["BAD_GATEWAY", "An external service returned an invalid response."],
+      503: ["SERVICE_UNAVAILABLE", "A required service is temporarily unavailable."]
     };
 
-    return errorResponse(
-      error.code || "REQUEST_FAILED",
-      safeMessages[error.status] || "The request could not be completed.",
-      error.status
-    );
+    const [code, message] = safeErrors[error.status] || [
+      "REQUEST_FAILED",
+      "The request could not be completed."
+    ];
+
+    return errorResponse(code, message, error.status);
   }
 
-  // Unknown errors: do not expose internal details.
   return errorResponse(
     "INTERNAL_SERVER_ERROR",
     "An unexpected server error occurred.",
