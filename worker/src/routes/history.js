@@ -56,12 +56,21 @@ export async function handlePriceHistory(request, env, printingId) {
     }
 
     for (const item of result.data) {
+      const price =
+        typeof item.price === "number"
+          ? item.price
+          : typeof item.price === "string" &&
+            item.price.trim() !== ""
+            ? Number(item.price)
+            : NaN;
+
       if (
         item.printing_id !== id ||
         item.currency !== "USD" ||
-        !item.source ||
-        !Number.isFinite(Number(item.price)) ||
-        Number(item.price) < 0 ||
+        typeof item.source !== "string" ||
+        item.source.trim() === "" ||
+        !Number.isFinite(price) ||
+        price < 0 ||
         typeof item.captured_at !== "string" ||
         !Number.isFinite(Date.parse(item.captured_at))
       ) {
