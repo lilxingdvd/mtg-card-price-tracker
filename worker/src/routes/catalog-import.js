@@ -1,22 +1,14 @@
 
 import { requireAuth } from "../middleware/auth.js";
+import { requireUuid } from "../middleware/validation.js";
 import { getConfig } from "../config.js";
 import { jsonResponse, errorResponse } from "../response.js";
 
-const MAX_BODY_SIZE = 32768;
+const MAX_BODY_SIZE = 2048;
 
 export async function handleCatalogImport(request, env) {
   try {
-    // Require a valid Supabase member session.
     const user = await requireAuth(request, env);
-
-    if (request.method !== "POST") {
-      return errorResponse(
-        "METHOD_NOT_ALLOWED",
-        "Only POST is allowed.",
-        405
-      );
-    }
 
     if (!env.CATALOG_IMPORT_SECRET) {
       return errorResponse(
@@ -31,21 +23,13 @@ export async function handleCatalogImport(request, env) {
     );
 
     if (contentLength > MAX_BODY_SIZE) {
-      return errorResponse(
-        "PAYLOAD_TOO_LARGE",
-        "Request body is too large.",
-        413
-      );
+      return errorResponse("PAYLOAD_TOO_LARGE", "Request body is too large.", 413);
     }
 
     const rawBody = await request.text();
 
     if (new TextEncoder().encode(rawBody).length > MAX_BODY_SIZE) {
-      return errorResponse(
-        "PAYLOAD_TOO_LARGE",
-        "Request body is too large.",
-        413
-      );
+      return errorResponse("PAYLOAD_TOO_LARGE", "Request body is too large.", 413);
     }
 
     let body;
@@ -53,56 +37,122 @@ export async function handleCatalogImport(request, env) {
     try {
       body = JSON.parse(rawBody);
     } catch {
-      return errorResponse(
-        "INVALID_JSON",
-        "Request body must contain valid JSON.",
-        400
-      );
+      return errorResponse("INVALID_JSON", "Invalid JSON body.", 400);
     }
 
     if (
       !body ||
       typeof body !== "object" ||
-      Array.isArray(body)
+      Array.isArray(body) ||
+      Object.keys(body).length !== 1 ||
+      !Object.hasOwn(body, "printing_id")
     ) {
       return errorResponse(
         "INVALID_BODY",
-        "Request body must be a JSON object.",
+        "Only printing_id is accepted.",
         400
       );
     }
 
-    const allowedFields = ["set", "card", "printing"];
+    let printingId;
+
+    try {
+      printingId = requireUuid(body.printing_id, "printing_id");
+    } catch (error) {
+      return errorResponse(
+        error.code || "INVALID_PRINTING_ID",
+        error.message,
+        400
+      );
+    }
+
+    // Fetch authoritative card data directly from Scryfall.
+    const scryfallResponse = await fetch(
+      `https://api.scryfall.com/cards/${encodeURIComponent(printingId)}`,
+      {
+        headers: {
+          "Accept": "application/json",
+          "User-Agent": "MTG-Card-Price-Tracker/1.0"
+        }
+      }
+    );
+
+    if (scryfallResponse.status === 404) {
+      return errorResponse(
+        "PRINTING_NOT_FOUND",
+        "Printing does not exist in Scryfall.",
+        404
+      );
+    }
+
+    if (scryfallResponse.status === 429) {
+      return errorResponse(
+        "SCRYFALL_RATE_LIMIT",
+        "Scryfall rate limit reached. Try again later.",
+        429
+      );
+    }
+
+    if (!scryfallResponse.ok) {
+      return errorResponse(
+        "SCRYFALL_UNAVAILABLE",
+        "Could not retrieve card data from Scryfall.",
+        502
+      );
+    }
+
+    const card = await scryfallResponse.json();
 
     if (
-      Object.keys(body).some(
-        key => !allowedFields.includes(key)
-      )
+      card.id?.toLowerCase() !== printingId.toLowerCase() ||
+      card.lang !== "en" ||
+      !card.oracle_id ||
+      !card.set ||
+      !card.set_name ||
+      !card.name
     ) {
       return errorResponse(
-        "UNKNOWN_FIELDS",
-        "Request contains unsupported fields.",
-        400
+        "UNSUPPORTED_PRINTING",
+        "This printing is missing required English card data.",
+        422
       );
     }
 
-    if (
-      !body.set ||
-      !body.card ||
-      !body.printing ||
-      typeof body.set !== "object" ||
-      typeof body.card !== "object" ||
-      typeof body.printing !== "object" ||
-      Array.isArray(body.set) ||
-      Array.isArray(body.card) ||
-      Array.isArray(body.printing)
-    ) {
-      return errorResponse(
-        "INVALID_IMPORT_DATA",
-        "Set, card and printing objects are required.",
-        400
-      );
-    }
+    const imageUri =
+      card.image_uris?.normal ||
+      card.card_faces?.[0]?.image_uris?.normal ||
+      null;
+
+    const setData = {
+      set_code: card.set,
+      set_name: card.set_name,
+      released_at: card.released_at || null,
+      set_type: card.set_type || null
+    };
+
+    const cardData = {
+      oracle_id: card.oracle_id,
+      name: card.name,
+      mana_cost: card.mana_cost || null,
+      cmc: card.cmc ?? null,
+      type_line: card.type_line || null,
+      oracle_text: card.oracle_text || null,
+      colors: Array.isArray(card.colors) ? card.colors : [],
+      color_identity: Array.isArray(card.color_identity)
+        ? card.color_identity
+        : [],
+      image_uri: imageUri
+    };
+
+    const printingData = {
+      scryfall_id: card.id,
+      set_code: card.set,
+      collector_number: card.collector_number || null,
+      rarity: card.rarity || null,
+      finishes: Array.isArray(card.finishes) ? card.finishes : [],
+      language: card.lang,
+      image_uri: imageUri
+    };
 
     const config = getConfig(env);
 
@@ -113,49 +163,38 @@ export async function handleCatalogImport(request, env) {
         headers: {
           "Content-Type": "application/json",
           "apikey": config.supabasePublishableKey,
-          "Authorization": `Bearer ${getToken(request)}`,
-          "Prefer": "return=representation"
+          "Authorization": `Bearer ${getToken(request)}`
         },
         body: JSON.stringify({
           p_import_secret: env.CATALOG_IMPORT_SECRET,
-          p_set: body.set,
-          p_card: body.card,
-          p_printing: body.printing
+          p_set: setData,
+          p_card: cardData,
+          p_printing: printingData
         })
       }
     );
 
-    const resultText = await rpcResponse.text();
-
-    let result;
-
-    try {
-      result = resultText ? JSON.parse(resultText) : null;
-    } catch {
-      result = null;
-    }
-
     if (!rpcResponse.ok) {
-      const status =
-        rpcResponse.status === 401 ||
-        rpcResponse.status === 403
-          ? 403
-          : rpcResponse.status === 400
-            ? 400
-            : 502;
+      console.error(
+        "Catalog RPC rejected import. Status:",
+        rpcResponse.status
+      );
 
       return errorResponse(
         "CATALOG_IMPORT_FAILED",
-        "The database rejected the catalog import.",
-        status
+        "Database rejected the catalog import.",
+        rpcResponse.status === 400 ? 400 : 502
       );
     }
+
+    const result = await rpcResponse.json();
 
     return jsonResponse({
       success: true,
       imported_by: user.id,
       data: result
     });
+
   } catch (error) {
     if (
       error.name === "AuthError" ||
@@ -179,12 +218,8 @@ export async function handleCatalogImport(request, env) {
 }
 
 function getToken(request) {
-  const authorization =
-    request.headers.get("Authorization");
-
-  const match = authorization?.match(
-    /^Bearer\s+(\S+)$/i
-  );
+  const authorization = request.headers.get("Authorization");
+  const match = authorization?.match(/^Bearer\s+(\S+)$/i);
 
   if (!match) {
     throw new Error("Missing access token.");
